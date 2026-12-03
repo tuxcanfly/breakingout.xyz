@@ -67,27 +67,29 @@ export const EUROPEAN_STOCKS: { symbol: string; yahooSymbol: string }[] = [
 ]
 
 export const EXTRA_STOCKS = [
-"AAOI","ABCL","ABNB","ABSI","ACHC","ACHR","AEHR","AFRM","AI","AIP",
-"ALAB","ALGM","AMBQ","AMC","AMPG","AMSC","ANF","AOSL","APPS","ARM",
-"ASTS","ASX","ASYS","AXSM","AXTI","BAND","BB","BBAI","BBWI","BDC",
-"BE","BEAM","BFLY","BNTX","BKKT","BROS","BRUM","BTBT","BW","BWEN",
-"BWXT","CAN","CAVA","CCJ","CELH","CERE","CIFR","CLS","CLSK","COMP",
-"CORZ","COUR","CRDO","CRSP","CRWV","CZR","DGXN","DJT","DKNG","DNN",
-"DOCN","DUOL","EH","ELF","ENPH","EOSE","FCEL","FN","FROG","FSLR",
-"GAME","GH","GLXY","HUT","HYLN","ICHR","INHD","INIO","IONQ","IOT",
+"AAOI","ABCL","ABNB","ABSI","ACHC","ACHR","ACLS","ACMR","AEHR","AFRM",
+"AI","AIP","ALAB","ALGM","AMBQ","AMC","AMKR","AMPG","AMSC","ANF",
+"ANT","AOSL","APPS","ARM","ASTS","ASX","ASYS","ATI","AVAV","AXSM",
+"AXTI","BAND","BB","BBAI","BBWI","BDC","BE","BEAM","BFLY","BKKT",
+"BKSY","BNTX","BROS","BRUM","BTBT","BW","BWEN","BWXT","CAMT","CAN",
+"CAVA","CCJ","CELH","CERE","CIFR","CLS","CLSK","COMP","CORZ","COUR",
+"CRDO","CRML","CRSP","CRUS","CRWV","CZR","DGXN","DIOD","DJT","DKNG",
+"DLO","DNN","DOCN","DUOL","EH","ELF","ENPH","ENTG","EOSE","EXK",
+"FCEL","FIGR","FN","FROG","FSLR","GAME","GFS","GGAL","GH","GLXY",
+"HIMX","HOV","HUT","HYLN","ICHR","IMOS","INHD","INIO","IONQ","IOT",
 "IPWR","IREN","JBL","JBLU","JOBY","KEEL","KRKNF","KSS","KTOS","LAC",
-"LASE","LCID","LEU","LFUS","LUNR","MARA","MDA","MDB","MEDP","MGNI",
-"MOD","MRNA","MSTR","MXL","NAVN","NBIS","NU","NVTS","NWL","OKLO",
-"OKTA","ON","ONDS","OPEN","OSCR","PACB","PBF","PENG","PLUG","POET",
-"POWI","QBTS","QNT","QTEX","QUBT","QUCY","RBLX","RDDT","RELL","RELY",
-"RGNT","RGTI","RHI","RIOT","RIVN","RKLB","RLAY","ROKU","RXRX","SDGR",
-"SEDG","SHAZ","SHOP","SLNH","SMR","SNAP","SNOW","SOFI","SOUN","SPOT",
-"SQ","STI","STUB","TEAM","TEM","TENB","TOST","TSEM","TWLO","TXG",
-"U","UEC","UMC","UPST","VFS","VICR","VIVO","VKTX","VRNS","VSH",
-"VSXY","W","WING","WOLF","WRBY","WULF","YSS","ZS",
-"ANT","ATI","AVAV","BKSY","CRML","DLO","EXK","FIGR","GGAL","HOV",
-"LB","LGIH","MP","OUST","POWL","PRCT","RCAT","SATL","SPCX","STRL",
-"SYM","UMAC"
+"LASE","LB","LCID","LEU","LFUS","LGIH","LSCC","LUNR","MARA","MDA",
+"MDB","MEDP","MGNI","MKSI","MOD","MP","MRNA","MSTR","MTSI","MXL",
+"NAVN","NBIS","NU","NVTS","NWL","OKLO","OKTA","ON","ONDS","ONTO",
+"OPEN","OSCR","OUST","PACB","PBF","PENG","PLUG","POET","POWI","POWL",
+"PRCT","QBTS","QNT","QRVO","QTEX","QUBT","QUCY","RBLX","RCAT","RDDT",
+"RELL","RELY","RGNT","RGTI","RHI","RIOT","RIVN","RKLB","RLAY","RMBS",
+"ROKU","RXRX","SATL","SDGR","SEDG","SHAZ","SHOP","SIMO","SITM","SLAB",
+"SLNH","SMR","SNAP","SNOW","SOFI","SOUN","SPCX","SPOT","SQ","STI",
+"STM","STRL","STUB","SYM","SYNA","TEAM","TEM","TENB","TOST","TSEM",
+"TWLO","TXG","U","UEC","UMAC","UMC","UPST","VFS","VICR","VIVO",
+"VKTX","VRNS","VSH","VSXY","W","WING","WOLF","WRBY","WULF","YSS",
+"ZS"
 ]
 
 // ── ETF universe ──────────────────────────────────────────────────────────
@@ -97,10 +99,11 @@ export const ETF_UNIVERSE = [
   "IWV","IWB","IWD","IWF","IJR","IJS","IJT","IJH","MDY","SCHM",
   // Sectors
   "XLK","XLF","XLE","XLV","XLI","XLU","XLP","XLRE","XLB","XLY",
-  "XRT","XHB","XBI","XME","KRE","KBE","IYR","SMH","SOXX","SOXL",
+  "XLC","XRT","XHB","XBI","XME","KRE","KBE","IYR","SMH","SOXX","SOXL",
   "IBB","ARKK","ARKW","ARKG","ARKF","ARKQ",
   // Factors
   "MTUM","QUAL","VLUE","SIZE","USMV","SPHD","SPLV","DVY","VYM","SCHD",
+  "VUG","SCHG","MGK","KOMP",
   // International
   "EEM","VWO","EFA","IEFA","VXUS","VEA","VEU","VSS","SCZ","IEMG",
   "EWJ","EWG","EWQ","EWU","EWY","FXI","EWZ","INDA","EWW","EPP",
@@ -115,9 +118,21 @@ export const ETF_UNIVERSE = [
   "PHYS","PSLV","SGOL","GDX","GDXJ","GOEX","SIL","SILJ",
   // Crypto-linked
   "IBIT","FBTC","ETHU","BITB","ARKB","HODL","BITO","BITX","WGMI",
+  "BKCH","BITS","DAPP",
+  // Cybersecurity
+  "HACK","BUG","CIBR","WCBR","IHAK",
+  // Technology / Software
+  "VGT","FTEC","IYW","XNTK","IGV","XSW","AIQ","IGPT","FDN",
+  // Defense / Space
+  "ITA","PPA","XAR","SHLD","DFEN","ARKX","UFO","ROKT",
+  // Energy
+  "XOP","OIH","URA",
+  // Consumer / Leisure
+  "ITB","JETS","AWAY","PEJ","PBJ","BETZ",
   // Thematic
   "TAN","ICLN","QCLN","PBW","PBD","ERTH","LIT","REMX","BOTZ","ROBO",
   "CLOU","SKYY","WCLD","FINX","GNOM","IPAY","SOCL","ESPO","BATT","PRNT","IDRV",
+  "GAMR","MSOS","MJ","YOLO",
   // Leveraged / Inverse
   "TQQQ","SQQQ","SPXL","SPXS","QLD","SSO","UPRO","SH","SDS","PSQ",
   "TECL","LABU","FAS","FAZ","SOXL","SOXS",
