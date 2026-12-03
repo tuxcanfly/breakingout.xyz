@@ -689,15 +689,26 @@ function AnalystRatingPill({ rating }: { rating?: ScreenerAsset["analystRating"]
   return (
     <Badge
       variant="secondary"
-      className="px-1 py-0"
+      className="px-1 py-0 gap-1"
       style={{
-        backgroundColor: color.replace(")", ", 0.12)").replace("rgb", "rgba"),
-        color,
+        backgroundColor: "var(--sol-base2)",
+        color: "var(--sol-base01)",
+        border: "1px solid var(--sol-base1)",
         fontSize: "9px",
         height: "14px",
       }}
       title={`Analyst consensus: ${rating.consensus} (${rating.strongBuy} strong buy, ${rating.buy} buy, ${rating.hold} hold, ${rating.sell} sell, ${rating.strongSell} strong sell)`}
     >
+      <span
+        aria-hidden
+        style={{
+          width: 4,
+          height: 4,
+          borderRadius: 999,
+          backgroundColor: color,
+          opacity: 0.8,
+        }}
+      />
       {rating.consensus.toUpperCase()}
     </Badge>
   )

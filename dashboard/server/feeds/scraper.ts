@@ -587,16 +587,13 @@ function computeSignals(assets: ScreenerAsset[], market: MarketRegime): Screener
       sectorRank: blendedMomentum(a, sectorPool),
       trendState: trendState(a),
     }
-    const scored: ScreenerAsset = {
+    return {
       ...withRanks,
       setupScore: scoreSetup(withRanks),
       riskScore: scoreRisk(withRanks),
       coilScore: scoreCoil(withRanks),
+      conviction: scoreConviction(withRanks, market),
     }
-    // Conviction must see the component scores — it was previously computed
-    // from `withRanks`, where coil/setup/risk were all undefined → 0, which
-    // capped every asset at ~33 and left the Top Conviction strip empty.
-    return { ...scored, conviction: scoreConviction(scored, market) }
   })
 }
 

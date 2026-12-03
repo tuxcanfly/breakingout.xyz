@@ -15,6 +15,23 @@ export const PRESETS: Preset[] = [
     test: (a) => (a.conviction ?? 0) >= 70 && (a.riskScore ?? 100) <= 55,
   },
   {
+    id: "quality-setup",
+    label: "Quality setup",
+    title:
+      "Gated funnel: uptrend + MA50 up, risk ≤ 55, not extended, RSI < 70, within 5% of the 3M high, tight base < 4 ADR units — then sort by COIL",
+    test: (a) =>
+      a.category !== "etfs" &&
+      a.trendState !== "downtrend" &&
+      a.ma50 === "up" &&
+      (a.riskScore ?? 100) <= 55 &&
+      !(a.tags?.includes("extended-up") ?? false) &&
+      (a.rsi ?? 0) < 70 &&
+      a.distToHighPct !== undefined &&
+      a.distToHighPct >= -5 &&
+      a.coilTightness !== undefined &&
+      a.coilTightness < 4,
+  },
+  {
     id: "intel",
     label: "Intel picks",
     title: "Mentioned by a tracked X account in the last 14 days (2+ accounts ranks first)",
@@ -55,6 +72,21 @@ export const PRESETS: Preset[] = [
     label: "Regime-aligned",
     title: "Trend matches the SPY risk-on/off exposure dial",
     test: (a) => a.tags?.includes("regime-aligned") ?? false,
+  },
+  {
+    id: "risk-off-defensive",
+    label: "Risk-off defensive",
+    title:
+      "For SPY below its 140EMA: uptrend, MA50 up, risk < 45, tight < 3.5 ADR units, within 3% of the 3M high",
+    test: (a) =>
+      a.category !== "etfs" &&
+      a.trendState === "uptrend" &&
+      a.ma50 === "up" &&
+      (a.riskScore ?? 100) < 45 &&
+      a.coilTightness !== undefined &&
+      a.coilTightness < 3.5 &&
+      a.distToHighPct !== undefined &&
+      a.distToHighPct >= -3,
   },
   {
     id: "reversal-watch",
