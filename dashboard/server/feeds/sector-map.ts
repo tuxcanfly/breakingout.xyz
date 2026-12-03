@@ -1,5 +1,5 @@
 // Auto-generated from S&P 500 GICS data + ETF/extra stock classifications
-// Total entries: 1172
+// Total entries: 1186
 export const SECTOR_MAP: Record<string, { sector: string; subsector: string }> = {
   "A": { sector: "Health Care", subsector: "Life Sciences Tools & Services" },
   "AAOI": { sector: "Information Technology", subsector: "Optical Components" },
@@ -932,6 +932,21 @@ export const SECTOR_MAP: Record<string, { sector: string; subsector: string }> =
   "BITS": { sector: "Digital Assets", subsector: "Blockchain ETF" },
   "DAPP": { sector: "Digital Assets", subsector: "Blockchain ETF" },
   "KOMP": { sector: "Broad Market", subsector: "Thematic ETF" },
+  // Quantum / thematic / factor ETFs
+  "QTUM": { sector: "Information Technology", subsector: "Quantum Computing ETF" },
+  "DRIV": { sector: "Industrials", subsector: "EV & Mobility ETF" },
+  "KARS": { sector: "Industrials", subsector: "EV & Mobility ETF" },
+  "BITQ": { sector: "Digital Assets", subsector: "Blockchain ETF" },
+  "BLOK": { sector: "Digital Assets", subsector: "Blockchain ETF" },
+  "SKYU": { sector: "Information Technology", subsector: "Cloud Computing ETF" },
+  "PSI": { sector: "Information Technology", subsector: "Semiconductor ETF" },
+  "XSD": { sector: "Information Technology", subsector: "Semiconductor ETF" },
+  "SBIO": { sector: "Health Care", subsector: "Biotechnology ETF" },
+  "PBE": { sector: "Health Care", subsector: "Biotechnology ETF" },
+  "SPHQ": { sector: "Broad Market", subsector: "Quality ETF" },
+  "MOAT": { sector: "Broad Market", subsector: "Quality ETF" },
+  "IVV": { sector: "Broad Market", subsector: "Equity ETF" },
+  "LABD": { sector: "Health Care", subsector: "Leveraged ETF" },
   // Canadian ETFs (TSX) — TFSA community favorites
   "XEQT": { sector: "Broad Market", subsector: "All-in-One ETF" },
   "VEQT": { sector: "Broad Market", subsector: "All-in-One ETF" },

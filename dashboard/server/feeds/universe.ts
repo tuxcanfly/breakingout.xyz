@@ -132,9 +132,11 @@ export const ETF_UNIVERSE = [
   "TAN","ICLN","QCLN","PBW","PBD","ERTH","LIT","REMX","BOTZ","ROBO",
   "CLOU","SKYY","WCLD","FINX","GNOM","IPAY","SOCL","ESPO","BATT","PRNT","IDRV",
   "GAMR","MSOS","MJ","YOLO",
+  "QTUM","DRIV","KARS","COPX","BITQ","BLOK","SKYU","PSI","XSD","SBIO",
+  "PBE","SPHQ","MOAT","IVV",
   // Leveraged / Inverse
   "TQQQ","SQQQ","SPXL","SPXS","QLD","SSO","UPRO","SH","SDS","PSQ",
-  "TECL","LABU","FAS","FAZ","SOXL","SOXS",
+  "TECL","LABU","LABD","FAS","FAZ","SOXL","SOXS",
   // Dividend / Income
   "JEPI","JEPQ","QYLD","XYLD","NUSI","GOF","PDI","PGX","PFF","DSL",
   // Real Estate / Infra
