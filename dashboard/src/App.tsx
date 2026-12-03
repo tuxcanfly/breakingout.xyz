@@ -1,6 +1,6 @@
-import { useEffect, useState, useCallback, useRef } from "react"
-import { fetchDashboard } from "./lib/api"
-import type { DashboardData, AssetCategory, ScreenerAsset } from "./types"
+import { useEffect, useState, useCallback, useRef, useMemo, useDeferredValue } from "react"
+import { fetchDashboard, loadCachedDashboard } from "./lib/api"
+import type { DashboardData, AssetCategory, FlowEntry, ScreenerAsset } from "./types"
 import { AssetTable } from "./components/AssetTable"
 import { AssetDetail } from "./components/AssetDetail"
 import { SectorHeatmap } from "./components/SectorHeatmap"
@@ -9,10 +9,12 @@ import { PresetFilters } from "./components/PresetFilters"
 import { ConvictionStrip } from "./components/ConvictionStrip"
 import { IntelFeed } from "./components/IntelFeed"
 import { FlowStrip } from "./components/FlowStrip"
+import { ThemeClassifier } from "./components/ThemeClassifier"
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "./components/ui/sheet"
 import { PRESETS } from "./lib/presets"
 import { useNewSymbols } from "./lib/useNewSymbols"
 import { useStarredSymbols } from "./lib/useStarredSymbols"
+import { useCustomThemes } from "./lib/useLocalStore"
 import { Input } from "./components/ui/input"
 import {
   Search,
@@ -23,6 +25,7 @@ import {
   LayoutGrid,
   Radio,
   Star,
+  Layers,
 } from "lucide-react"
 
 function tightnessScore(a: ScreenerAsset): number {
@@ -35,8 +38,10 @@ function tightnessScore(a: ScreenerAsset): number {
 }
 
 type TabId = AssetCategory | "all"
+type ViewId = "screener" | "themes"
 
 const initialParams = new URLSearchParams(window.location.search)
+const initialCachedDashboard = loadCachedDashboard()
 
 function timeAgo(iso: string | undefined): string {
   if (!iso) return ""
@@ -69,6 +74,10 @@ const ExternalLink = ({ href, children }: { href: string; children: React.ReactN
 )
 
 const HELP_SECTIONS = [
+  {
+    title: "Theme Classifier",
+    body: "2D rotation scatter plot of dynamic market Themes &\nSub-themes (Short vs Long return against SPY/QQQ/BTC).\nBubble size = constituents. Orange ▲ Climbers are themes\nwhose short-term rank surged vs long-term rank. Click any\nbubble or list row to inspect constituents or filter the\nscreener. Supports custom local-first theme baskets.",
+  },
   {
     title: "Conviction",
     body: "The actionable composite (0–100) surfaced in\nthe Top Conviction strip. Blends COIL, relative\nstrength, and setup, then gates by SPY regime\nand risk. Sort by this when you want trades,\nnot just screens.",
@@ -195,15 +204,20 @@ function SkeletonTable() {
 }
 
 function App() {
-  const [data, setData] = useState<DashboardData | null>(null)
-  const [loading, setLoading] = useState(true)
+  const [data, setData] = useState<DashboardData | null>(initialCachedDashboard)
+  const [loading, setLoading] = useState(!initialCachedDashboard)
   const [error, setError] = useState<string | null>(null)
+  const [view, setView] = useState<ViewId>(() => (initialParams.get("view") === "themes" ? "themes" : "screener"))
   const [activeTab, setActiveTab] = useState<TabId>(() => {
     const t = initialParams.get("tab")
     return tabs.some((x) => x.id === t) ? (t as TabId) : "all"
   })
   const [filter, setFilter] = useState(() => initialParams.get("q") ?? "")
+  const deferredFilter = useDeferredValue(filter)
   const [sectorFilter, setSectorFilter] = useState<string | null>(() => initialParams.get("sector"))
+  const [themeFilter, setThemeFilter] = useState<string | null>(() => initialParams.get("theme"))
+  const [subthemeFilter, setSubthemeFilter] = useState<string | null>(() => initialParams.get("subtheme"))
+  const [customTickersFilter, setCustomTickersFilter] = useState<string[] | null>(null)
   const [presetFilter, setPresetFilter] = useState<string | null>(() => {
     const p = initialParams.get("preset")
     return p && PRESETS.some((x) => x.id === p) ? p : null
@@ -214,6 +228,7 @@ function App() {
   const [selectedAsset, setSelectedAsset] = useState<ScreenerAsset | null>(null)
   const [showIntel, setShowIntel] = useState(false)
   const [starred, toggleStarred] = useStarredSymbols()
+  const { customThemes, addCustomTheme, removeCustomTheme } = useCustomThemes()
   const searchRef = useRef<HTMLInputElement>(null)
   const helpRef = useRef<HTMLDivElement>(null)
 
@@ -278,17 +293,20 @@ function App() {
   // Persist view state in the URL so a filtered view can be shared/bookmarked.
   useEffect(() => {
     const p = new URLSearchParams()
+    if (view !== "screener") p.set("view", view)
     if (activeTab !== "all") p.set("tab", activeTab)
     if (filter) p.set("q", filter)
     if (presetFilter) p.set("preset", presetFilter)
     if (sectorFilter) p.set("sector", sectorFilter)
+    if (themeFilter) p.set("theme", themeFilter)
+    if (subthemeFilter) p.set("subtheme", subthemeFilter)
     if (showStarredOnly) p.set("starred", "1")
     const qs = p.toString()
     const url = `${window.location.pathname}${qs ? `?${qs}` : ""}`
     if (url !== `${window.location.pathname}${window.location.search}`) {
       window.history.replaceState(null, "", url)
     }
-  }, [activeTab, filter, presetFilter, sectorFilter, showStarredOnly])
+  }, [view, activeTab, filter, presetFilter, sectorFilter, themeFilter, subthemeFilter, showStarredOnly])
 
   // Keyboard shortcuts
   useEffect(() => {
@@ -308,9 +326,14 @@ function App() {
       if (typing || e.metaKey || e.ctrlKey || e.altKey) return
       if (e.key === "/") {
         e.preventDefault()
-        searchRef.current?.focus()
+        setView("screener")
+        setTimeout(() => searchRef.current?.focus(), 0)
       } else if (e.key === "?") {
         setHelpOpen((v) => !v)
+      } else if (e.key === "g") {
+        setView("screener")
+      } else if (e.key === "t") {
+        setView((v) => (v === "themes" ? "screener" : "themes"))
       } else if (e.key === "i") {
         setShowIntel((v) => !v)
       } else if (e.key === "s") {
@@ -322,6 +345,9 @@ function App() {
         if (tab) {
           setActiveTab(tab.id)
           setSectorFilter(null)
+          setThemeFilter(null)
+          setSubthemeFilter(null)
+          setCustomTickersFilter(null)
           setPresetFilter(null)
         }
       }
@@ -342,6 +368,113 @@ function App() {
   }, [helpOpen])
 
   const newSymbols = useNewSymbols(data)
+
+  const allAssets = useMemo(
+    () => (data ? [...data.stocks, ...data.crypto, ...data.etfs, ...data.commodities] : []),
+    [data],
+  )
+
+  const searchIndex = useMemo(() => {
+    const idx = new Map<ScreenerAsset, string>()
+    for (const a of allAssets) {
+      idx.set(
+        a,
+        [
+          a.symbol,
+          a.name,
+          a.industry,
+          a.sector,
+          a.subsector,
+          a.theme,
+          a.subtheme,
+          a.underlyingSymbol,
+          ...(a.tags ?? []),
+        ]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase(),
+      )
+    }
+    return idx
+  }, [allAssets])
+
+  // Symbol → asset lookup so the Intel feed can turn $TICKER chips into
+  // clickable jumps to the right asset detail.
+  // First write wins, so stocks take precedence over a same-ticker crypto.
+  const assetsBySymbol = useMemo(() => {
+    const m = new Map<string, ScreenerAsset>()
+    for (const a of allAssets) {
+      const k = a.symbol.toUpperCase()
+      if (!m.has(k)) m.set(k, a)
+    }
+    return m
+  }, [allAssets])
+
+  const flowBySymbol = useMemo(() => {
+    const m = new Map<string, FlowEntry>()
+    for (const f of data?.flow ?? []) m.set(f.symbol.toUpperCase(), f)
+    return m
+  }, [data?.flow])
+
+  const activeAssets: ScreenerAsset[] = useMemo(() => {
+    if (!data) return []
+    return activeTab === "all" ? allAssets : data[activeTab]
+  }, [data, activeTab, allAssets])
+
+  const baseFiltered = useMemo(() => {
+    const q = deferredFilter.trim().toLowerCase()
+    const customSet = customTickersFilter ? new Set(customTickersFilter.map((s) => s.toUpperCase())) : null
+    return activeAssets.filter((a) => {
+      if (sectorFilter && a.sector !== sectorFilter) return false
+      if (themeFilter && a.theme !== themeFilter) return false
+      if (subthemeFilter && a.subtheme !== subthemeFilter) return false
+      if (customSet && !customSet.has(a.symbol.toUpperCase())) return false
+      if (q && !(searchIndex.get(a)?.includes(q) ?? false)) return false
+      return true
+    })
+  }, [activeAssets, deferredFilter, sectorFilter, themeFilter, subthemeFilter, customTickersFilter, searchIndex])
+
+  const presetCounts = useMemo(
+    () =>
+      PRESETS.reduce(
+        (acc, p) => {
+          acc[p.id] = baseFiltered.filter(p.test).length
+          return acc
+        },
+        {} as Record<string, number>,
+      ),
+    [baseFiltered],
+  )
+
+  const filtered = useMemo(() => {
+    let list = baseFiltered
+    if (presetFilter) {
+      const preset = PRESETS.find((p) => p.id === presetFilter)
+      if (preset) list = list.filter(preset.test)
+    }
+    if (showStarredOnly) {
+      list = list.filter((a) => starred.has(a.symbol))
+    }
+    return list
+  }, [baseFiltered, presetFilter, showStarredOnly, starred])
+
+  const clearFilters = useCallback(() => {
+    setFilter("")
+    setSectorFilter(null)
+    setThemeFilter(null)
+    setSubthemeFilter(null)
+    setCustomTickersFilter(null)
+    setPresetFilter(null)
+    setShowStarredOnly(false)
+  }, [])
+
+  const handleSelectSector = useCallback((s: string) => {
+    setSectorFilter((prev) => (prev === s ? null : s))
+  }, [])
+
+  const handlePickAsset = useCallback((asset: ScreenerAsset) => {
+    setSelectedAsset(asset)
+  }, [])
 
   if (loading && !data) {
     return (
@@ -413,67 +546,16 @@ function App() {
   if (!data) return null
 
   const stale = data._meta?.stale
-  const allAssets = [
-    ...data.stocks,
-    ...data.crypto,
-    ...data.etfs,
-    ...data.commodities,
-  ]
-
-  // Symbol → asset lookup so the Intel feed can turn $TICKER chips into
-  // clickable jumps to the right asset detail.
-  // First write wins, so stocks take precedence over a same-ticker crypto.
-  const assetsBySymbol = new Map<string, ScreenerAsset>()
-  for (const a of allAssets) {
-    const k = a.symbol.toUpperCase()
-    if (!assetsBySymbol.has(k)) assetsBySymbol.set(k, a)
-  }
   const intelCount = data.intel?.length ?? 0
-  const hasFilters = !!(filter || sectorFilter || presetFilter || showStarredOnly)
-  const clearFilters = () => {
-    setFilter("")
-    setSectorFilter(null)
-    setPresetFilter(null)
-    setShowStarredOnly(false)
-  }
-
-  const activeAssets: ScreenerAsset[] = activeTab === "all" ? allAssets : data[activeTab]
-
-  let filtered = activeAssets.filter((a) => {
-    const q = filter.toLowerCase()
-    return (
-      a.symbol.toLowerCase().includes(q) ||
-      a.name.toLowerCase().includes(q) ||
-      a.industry.toLowerCase().includes(q) ||
-      a.sector.toLowerCase().includes(q) ||
-      (a.subsector?.toLowerCase().includes(q) ?? false) ||
-      (a.underlyingSymbol?.toLowerCase().includes(q) ?? false) ||
-      (a.tags?.some((t) => t.toLowerCase().includes(q)) ?? false)
-    )
-  })
-
-  if (sectorFilter) {
-    filtered = filtered.filter((a) => a.sector === sectorFilter)
-  }
-
-  const presetCounts = PRESETS.reduce(
-    (acc, p) => {
-      acc[p.id] = filtered.filter(p.test).length
-      return acc
-    },
-    {} as Record<string, number>
+  const hasFilters = !!(
+    filter ||
+    sectorFilter ||
+    themeFilter ||
+    subthemeFilter ||
+    customTickersFilter ||
+    presetFilter ||
+    showStarredOnly
   )
-
-  if (presetFilter) {
-    const preset = PRESETS.find((p) => p.id === presetFilter)
-    if (preset) {
-      filtered = filtered.filter(preset.test)
-    }
-  }
-
-  if (showStarredOnly) {
-    filtered = filtered.filter((a) => starred.has(a.symbol))
-  }
 
   const counts: Record<TabId, number> = {
     all: allAssets.length,
@@ -566,6 +648,7 @@ function App() {
                     Close
                   </span>
                   {[
+                    ["g / t", "Screener / Themes"],
                     ["i", "Intel"],
                     ["s", "Starred"],
                     ["r", "Refresh"],
@@ -592,53 +675,92 @@ function App() {
       >
         <div className="mx-auto px-4" style={{ maxWidth: "1440px" }}>
           {/* Top row: brand + controls */}
-          <div className="flex items-center justify-between py-2.5">
-            {/* Brand */}
-            <div className="flex items-center gap-2.5">
-              <div
-                className="flex items-center justify-center w-8 h-8 rounded-lg font-bold text-white"
-                style={{
-                  backgroundColor: "var(--sol-blue)",
-                  fontSize: "13px",
-                  fontFamily: "ui-monospace, SFMono-Regular, monospace",
-                  letterSpacing: "-0.02em",
-                }}
+          <div className="flex items-center justify-between gap-2 py-2.5 flex-wrap">
+            {/* Brand + View Switcher */}
+            <div className="flex items-center gap-4">
+              <button
+                type="button"
+                onClick={() => setView("screener")}
+                className="flex items-center gap-2.5 text-left cursor-pointer"
               >
-                BO
-              </div>
-              <div>
-                <div className="flex items-baseline gap-1">
-                  <span
-                    className="font-bold"
-                    style={{
-                      color: "var(--sol-base02)",
-                      fontSize: "15px",
-                      letterSpacing: "-0.01em",
-                    }}
-                  >
-                    Breaking Out
-                  </span>
-                  <span
-                    style={{
-                      color: "var(--sol-base1)",
-                      fontSize: "13px",
-                      fontWeight: 500,
-                    }}
-                  >
-                    .xyz
-                  </span>
-                </div>
                 <div
+                  className="flex items-center justify-center w-8 h-8 rounded-lg font-bold text-white"
                   style={{
-                    color: "var(--sol-base01)",
-                    fontSize: "10px",
-                    fontWeight: 500,
-                    letterSpacing: "0.03em",
-                    textTransform: "uppercase",
+                    backgroundColor: "var(--sol-blue)",
+                    fontSize: "13px",
+                    fontFamily: "ui-monospace, SFMono-Regular, monospace",
+                    letterSpacing: "-0.02em",
                   }}
                 >
-                  Momentum Breakout Screener
+                  BO
                 </div>
+                <div>
+                  <div className="flex items-baseline gap-1">
+                    <span
+                      className="font-bold"
+                      style={{
+                        color: "var(--sol-base02)",
+                        fontSize: "15px",
+                        letterSpacing: "-0.01em",
+                      }}
+                    >
+                      Breaking Out
+                    </span>
+                    <span
+                      style={{
+                        color: "var(--sol-base1)",
+                        fontSize: "13px",
+                        fontWeight: 500,
+                      }}
+                    >
+                      .xyz
+                    </span>
+                  </div>
+                  <div
+                    style={{
+                      color: "var(--sol-base01)",
+                      fontSize: "10px",
+                      fontWeight: 500,
+                      letterSpacing: "0.03em",
+                      textTransform: "uppercase",
+                    }}
+                  >
+                    Momentum Breakout Screener
+                  </div>
+                </div>
+              </button>
+
+              {/* Primary Views: Screener | Themes */}
+              <div
+                className="inline-flex items-center rounded-lg border p-0.5 gap-0.5"
+                style={{ backgroundColor: "var(--sol-base2)", borderColor: "var(--sol-base1)" }}
+              >
+                <button
+                  type="button"
+                  onClick={() => setView("screener")}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md font-semibold cursor-pointer transition-colors"
+                  style={{
+                    fontSize: "11px",
+                    backgroundColor: view === "screener" ? "var(--sol-base3)" : "transparent",
+                    color: view === "screener" ? "var(--sol-blue)" : "var(--sol-base01)",
+                  }}
+                  title="Screener table (g)"
+                >
+                  <LayoutList size={12} /> Screener
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setView("themes")}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md font-semibold cursor-pointer transition-colors"
+                  style={{
+                    fontSize: "11px",
+                    backgroundColor: view === "themes" ? "var(--sol-base3)" : "transparent",
+                    color: view === "themes" ? "var(--sol-blue)" : "var(--sol-base01)",
+                  }}
+                  title="Dynamic Themes & Sub-themes Classifier (t)"
+                >
+                  <Layers size={12} /> Themes
+                </button>
               </div>
             </div>
 
@@ -652,11 +774,12 @@ function App() {
                 />
                 <Input
                   ref={searchRef}
-                  placeholder="Filter symbol, name, tag... (/)"
+                  placeholder="Filter symbol, theme, tag... (/)"
                   value={filter}
                   onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
                     setFilter(e.target.value)
                     setSectorFilter(null)
+                    if (view !== "screener") setView("screener")
                   }}
                   className="pl-8 h-8 text-xs w-64"
                 />
@@ -766,6 +889,9 @@ function App() {
                 onClick={() => {
                   setActiveTab(tab.id)
                   setSectorFilter(null)
+                  setThemeFilter(null)
+                  setSubthemeFilter(null)
+                  setCustomTickersFilter(null)
                   setPresetFilter(null)
                 }}
                 className="flex items-center gap-1.5 px-3 py-1 rounded-lg font-semibold transition-all cursor-pointer"
@@ -823,98 +949,115 @@ function App() {
       <main className="mx-auto px-3 py-3" style={{ maxWidth: "1440px" }}>
         <MarketBar market={data.market} activeCategory={activeTab} />
 
-        <div className="mt-3">
-          <ConvictionStrip
-            assets={allAssets}
-            market={data.market}
-            onPick={(asset) => setSelectedAsset(asset)}
-          />
-        </div>
-
-        <div className="mt-1">
-          <FlowStrip
-            entries={data.flow ?? []}
-            assetsBySymbol={assetsBySymbol}
-            onPick={(asset) => setSelectedAsset(asset)}
-          />
-        </div>
-
-        <div className="mt-1">
-          <SectorHeatmap
-            assets={filtered}
-            onSelectSector={(s) => setSectorFilter((prev) => (prev === s ? null : s))}
-            activeSector={sectorFilter}
-          />
-        </div>
-
-        {sectorFilter && (
-          <div
-            className="mb-2 flex items-center gap-2"
-            style={{ fontSize: "11px", color: "var(--sol-base01)" }}
-          >
-            <span>
-              Filtering by <strong style={{ color: "var(--sol-base02)" }}>{sectorFilter}</strong>
-            </span>
-            <button
-              onClick={() => setSectorFilter(null)}
-              className="px-1.5 py-0.5 rounded cursor-pointer"
-              style={{ backgroundColor: "var(--sol-base2)", fontSize: "10px" }}
-            >
-              Clear
-            </button>
+        {view === "themes" ? (
+          <div className="mt-3">
+            <ThemeClassifier
+              assets={activeAssets}
+              allAssets={allAssets}
+              customThemes={customThemes}
+              onAddCustomTheme={addCustomTheme}
+              onRemoveCustomTheme={removeCustomTheme}
+              onPickAsset={handlePickAsset}
+              onFilterScreener={({ theme, subtheme, customTickers }) => {
+                clearFilters()
+                if (theme) setThemeFilter(theme)
+                if (subtheme) setSubthemeFilter(subtheme)
+                if (customTickers) setCustomTickersFilter(customTickers)
+                setView("screener")
+              }}
+            />
           </div>
-        )}
+        ) : (
+          <>
+            <div className="mt-3">
+              <ConvictionStrip
+                assets={allAssets}
+                market={data.market}
+                onPick={handlePickAsset}
+              />
+            </div>
 
-        <div className="mb-3">
-          <PresetFilters active={presetFilter} onChange={setPresetFilter} counts={presetCounts} />
-        </div>
+            <div className="mt-1">
+              <FlowStrip
+                entries={data.flow ?? []}
+                assetsBySymbol={assetsBySymbol}
+                onPick={handlePickAsset}
+              />
+            </div>
 
-        {hasFilters && (
-          <div className="mb-2 flex items-center gap-2" style={{ fontSize: "11px", color: "var(--sol-base01)" }}>
-            <span className="tabular-nums">
-              Showing <strong style={{ color: "var(--sol-base02)" }}>{filtered.length}</strong> of {activeAssets.length}
-            </span>
-            <button
-              onClick={clearFilters}
-              className="px-1.5 py-0.5 rounded cursor-pointer"
-              style={{ backgroundColor: "var(--sol-base2)", fontSize: "10px" }}
-            >
-              Clear all filters
-            </button>
-          </div>
-        )}
+            <div className="mt-1">
+              <SectorHeatmap
+                assets={filtered}
+                onSelectSector={handleSelectSector}
+                activeSector={sectorFilter}
+              />
+            </div>
 
-        {filtered.length === 0 ? (
-          <div
-            className="rounded-lg border p-8 text-center"
-            style={{ backgroundColor: "var(--sol-base2)", borderColor: "var(--sol-base1)", color: "var(--sol-base01)", fontSize: "13px" }}
-          >
-            {showStarredOnly && starred.size === 0
-              ? "No starred tickers yet — click the ☆ on any row to add one."
-              : "Nothing matches the current filters."}
+            <div className="mb-3">
+              <PresetFilters active={presetFilter} onChange={setPresetFilter} counts={presetCounts} />
+            </div>
+
             {hasFilters && (
-              <div className="mt-2">
+              <div className="mb-2 flex items-center gap-1.5 flex-wrap" style={{ fontSize: "11px", color: "var(--sol-base01)" }}>
+                <span className="tabular-nums">
+                  Showing <strong style={{ color: "var(--sol-base02)" }}>{filtered.length}</strong> of {activeAssets.length}
+                </span>
+                {themeFilter && <FilterChip label={`Theme: ${themeFilter}`} onClear={() => setThemeFilter(null)} />}
+                {subthemeFilter && <FilterChip label={`Sub-theme: ${subthemeFilter}`} onClear={() => setSubthemeFilter(null)} />}
+                {customTickersFilter && (
+                  <FilterChip label={`Custom basket (${customTickersFilter.length})`} onClear={() => setCustomTickersFilter(null)} />
+                )}
+                {sectorFilter && <FilterChip label={`Sector: ${sectorFilter}`} onClear={() => setSectorFilter(null)} />}
+                {presetFilter && (
+                  <FilterChip
+                    label={`Preset: ${PRESETS.find((p) => p.id === presetFilter)?.label ?? presetFilter}`}
+                    onClear={() => setPresetFilter(null)}
+                  />
+                )}
+                {showStarredOnly && <FilterChip label="Starred" onClear={() => setShowStarredOnly(false)} />}
                 <button
                   onClick={clearFilters}
-                  className="cursor-pointer px-3 py-1 rounded-md text-xs font-medium"
-                  style={{ background: "var(--sol-blue)", color: "#fff" }}
+                  className="px-1.5 py-0.5 rounded cursor-pointer"
+                  style={{ backgroundColor: "var(--sol-base2)", fontSize: "10px" }}
                 >
-                  Clear filters
+                  Clear all filters
                 </button>
               </div>
             )}
-          </div>
-        ) : (
-          <AssetTable
-            assets={filtered}
-            getTightness={tightnessScore}
-            dense={dense}
-            highlight={filter}
-            newSymbols={newSymbols}
-            starred={starred}
-            onToggleStar={toggleStarred}
-            onRowClick={(asset) => setSelectedAsset(asset)}
-          />
+
+            {filtered.length === 0 ? (
+              <div
+                className="rounded-lg border p-8 text-center"
+                style={{ backgroundColor: "var(--sol-base2)", borderColor: "var(--sol-base1)", color: "var(--sol-base01)", fontSize: "13px" }}
+              >
+                {showStarredOnly && starred.size === 0
+                  ? "No starred tickers yet — click the ☆ on any row to add one."
+                  : "Nothing matches the current filters."}
+                {hasFilters && (
+                  <div className="mt-2">
+                    <button
+                      onClick={clearFilters}
+                      className="cursor-pointer px-3 py-1 rounded-md text-xs font-medium"
+                      style={{ background: "var(--sol-blue)", color: "#fff" }}
+                    >
+                      Clear filters
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <AssetTable
+                assets={filtered}
+                getTightness={tightnessScore}
+                dense={dense}
+                highlight={deferredFilter}
+                newSymbols={newSymbols}
+                starred={starred}
+                onToggleStar={toggleStarred}
+                onRowClick={handlePickAsset}
+              />
+            )}
+          </>
         )}
       </main>
 
@@ -947,7 +1090,11 @@ function App() {
                 setFilter(sym)
                 setActiveTab("all")
                 setSectorFilter(null)
+                setThemeFilter(null)
+                setSubthemeFilter(null)
+                setCustomTickersFilter(null)
                 setPresetFilter(null)
+                setView("screener")
                 setShowIntel(false)
               }}
               onAssetOpen={(asset) => {
@@ -959,8 +1106,32 @@ function App() {
         </SheetContent>
       </Sheet>
 
-      <AssetDetail key={selectedAsset?.symbol} asset={selectedAsset} onClose={() => setSelectedAsset(null)} />
+      <AssetDetail
+        key={selectedAsset ? `${selectedAsset.category}:${selectedAsset.symbol}` : "none"}
+        asset={selectedAsset}
+        initialFlowEntry={selectedAsset ? flowBySymbol.get(selectedAsset.symbol.toUpperCase()) ?? null : null}
+        onClose={() => setSelectedAsset(null)}
+      />
     </div>
+  )
+}
+
+function FilterChip({ label, onClear }: { label: string; onClear: () => void }) {
+  return (
+    <span
+      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-medium"
+      style={{
+        backgroundColor: "rgba(38,139,210,0.12)",
+        color: "var(--sol-blue)",
+        border: "1px solid rgba(38,139,210,0.30)",
+        fontSize: "10px",
+      }}
+    >
+      {label}
+      <button type="button" onClick={onClear} className="cursor-pointer hover:opacity-70">
+        <X size={10} />
+      </button>
+    </span>
   )
 }
 

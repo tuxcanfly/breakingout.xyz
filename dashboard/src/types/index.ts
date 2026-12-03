@@ -9,6 +9,9 @@ export interface ScreenerAsset {
   industry: string
   sector: string
   subsector?: string
+  theme?: string
+  subtheme?: string
+  themes?: string[]
   avgVolume: string
   tightness: string
   adrPercent: number
@@ -16,6 +19,7 @@ export interface ScreenerAsset {
   ma20: "up" | "down"
   ma50: "up" | "down"
   ma200: "up" | "down"
+  pct1W?: number
   pct1M: number
   pct3M: number
   pct6M: number

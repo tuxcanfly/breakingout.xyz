@@ -1,4 +1,4 @@
-import { useState, useMemo, useRef } from "react"
+import { memo, useState, useMemo, useRef, useEffect, useCallback } from "react"
 import type { ScreenerAsset } from "../types"
 import { ChartHover } from "./ChartHover"
 import {
@@ -40,6 +40,8 @@ type SortKey =
   | "conviction"
 
 type SortDir = "asc" | "desc"
+
+const OVERSCAN = 14
 
 interface SortHeaderProps {
   label: string
@@ -133,9 +135,223 @@ function HighlightText({ text, query }: { text: string; query: string }) {
   )
 }
 
+interface RowProps {
+  asset: ScreenerAsset
+  dense: boolean
+  highlight: string
+  isStarred: boolean
+  isNew: boolean
+  fallbackSetup: number
+  onToggleStar?: (symbol: string) => void
+  onRowClick?: (asset: ScreenerAsset) => void
+}
+
+const AssetRow = memo(function AssetRow({
+  asset,
+  dense,
+  highlight,
+  isStarred,
+  isNew,
+  fallbackSetup,
+  onToggleStar,
+  onRowClick,
+}: RowProps) {
+  const cellV = dense ? "py-0.5" : "py-1.5"
+  return (
+    <tr
+      onClick={() => onRowClick?.(asset)}
+      style={{
+        height: dense ? 30 : 42,
+        borderBottom: "1px solid rgba(147,161,161,0.12)",
+        cursor: onRowClick ? "pointer" : "default",
+      }}
+    >
+      <td className={`px-2 ${cellV} text-center`}>
+        <button
+          onClick={(e) => {
+            e.stopPropagation()
+            onToggleStar?.(asset.symbol)
+          }}
+          className="cursor-pointer transition-colors"
+          style={{
+            color: isStarred ? "var(--sol-yellow)" : "var(--sol-base1)",
+          }}
+          title={isStarred ? "Unstar" : "Star this ticker"}
+        >
+          <Star
+            size={14}
+            fill={isStarred ? "currentColor" : "none"}
+            strokeWidth={isStarred ? 0 : 1.5}
+          />
+        </button>
+      </td>
+      <td className={`px-2 ${cellV} sticky-col`}>
+        <div className="flex items-center gap-1.5">
+          <ChartHover
+            symbol={asset.symbol}
+            name={asset.name}
+            category={asset.category}
+            chartSymbol={asset.chartSymbol}
+          >
+            <span
+              className="font-bold"
+              style={{
+                color: "var(--sol-base02)",
+                fontSize: dense ? "11px" : "12px",
+                fontFamily: "ui-monospace, SFMono-Regular, monospace",
+              }}
+            >
+              <HighlightText text={asset.symbol} query={highlight} />
+            </span>
+          </ChartHover>
+          {asset.tokenSymbol && (
+            <Badge
+              variant="secondary"
+              className="px-1 py-0 cursor-pointer"
+              style={{
+                backgroundColor: "rgba(108, 113, 196, 0.12)",
+                color: "var(--sol-violet)",
+                fontSize: "9px",
+                height: "14px",
+              }}
+              title={`Tokenized: ${asset.tokenSymbol} on ${asset.venue || "xStocks"}`}
+              onClick={(e) => {
+                e.stopPropagation()
+                navigator.clipboard?.writeText(asset.tokenSymbol!)
+              }}
+            >
+              {asset.tokenSymbol}
+            </Badge>
+          )}
+          {asset.tightness && asset.tightness.length > 0 && (
+            <Badge
+              variant="secondary"
+              className="px-1 py-0"
+              style={{
+                backgroundColor: "rgba(42, 161, 152, 0.10)",
+                color: "var(--sol-cyan)",
+                fontSize: "9px",
+                height: "14px",
+              }}
+              title={`Tight base — MA compression ${asset.coilTightness !== undefined ? asset.coilTightness.toFixed(1) : "<4"} ADR units (research threshold: 4)`}
+            >
+              T
+            </Badge>
+          )}
+          {isNew && (
+            <Badge
+              variant="secondary"
+              className="px-1 py-0"
+              style={{
+                backgroundColor: "rgba(220, 50, 47, 0.12)",
+                color: "var(--sol-red)",
+                fontSize: "9px",
+                height: "14px",
+              }}
+              title="New since your last visit — coil setup or top setup score"
+            >
+              New
+            </Badge>
+          )}
+          <AnalystRatingPill rating={asset.analystRating} />
+        </div>
+      </td>
+      <td className={`px-2 ${cellV}`}>
+        <div className="leading-tight">
+          <div
+            style={{
+              color: "var(--sol-base02)",
+              fontSize: dense ? "10px" : "11px",
+              fontWeight: 600,
+            }}
+          >
+            <HighlightText text={asset.sector} query={highlight} />
+          </div>
+          <div
+            className="truncate max-w-[120px]"
+            style={{
+              color: "var(--sol-base01)",
+              fontSize: "9px",
+            }}
+          >
+            {asset.subsector || asset.industry}
+          </div>
+        </div>
+      </td>
+      <td className={`px-2 ${cellV}`}>
+        <ConvictionPill asset={asset} />
+      </td>
+      <td className={`px-2 ${cellV}`}>
+        <CoilPill asset={asset} />
+      </td>
+      <td className={`px-2 ${cellV}`}>
+        <ScorePill value={asset.momentumRank ?? 50} kind="rank" />
+      </td>
+      <td className={`px-2 ${cellV}`}>
+        <ScorePill
+          value={asset.setupScore ?? fallbackSetup}
+          kind="setup"
+        />
+      </td>
+      <td className={`px-2 ${cellV}`}>
+        <ScorePill value={asset.riskScore ?? 0} kind="risk" />
+      </td>
+      <td
+        className={`px-2 ${cellV} font-medium tabular-nums`}
+        style={{ color: "var(--sol-base00)", fontSize: dense ? "10px" : "11px" }}
+      >
+        {asset.adrPercent?.toFixed(1) ?? "-"}%
+      </td>
+      <td className={`px-2 ${cellV}`}>
+        <div className="flex gap-0.5">
+          {[asset.ma10, asset.ma20, asset.ma50, asset.ma200].map((ma, j) => (
+            <span
+              key={j}
+              className="inline-flex items-center"
+              style={{
+                color: ma === "up" ? "var(--sol-green)" : "var(--sol-red)",
+                opacity: 0.75,
+              }}
+              title={["10", "20", "50", "200"][j]}
+            >
+              {ma === "up" ? (
+                <TrendingUp className="w-2.5 h-2.5" />
+              ) : (
+                <TrendingDown className="w-2.5 h-2.5" />
+              )}
+            </span>
+          ))}
+        </div>
+      </td>
+      <td className={`px-2 ${cellV}`}>
+        <TagList tags={asset.tags} />
+      </td>
+      <td className={`px-2 ${cellV} text-center`}>
+        <PctCell value={asset.change24h ?? 0} dense={dense} />
+      </td>
+      <td className={`px-2 ${cellV} text-center`}>
+        <PctCell value={asset.pct1M} dense={dense} />
+      </td>
+      <td className={`px-2 ${cellV} text-center`}>
+        <PctCell value={asset.pct3M} dense={dense} />
+      </td>
+      <td className={`px-2 ${cellV} text-center`}>
+        <PctCell value={asset.pct6M} dense={dense} />
+      </td>
+      <td className={`px-2 ${cellV} text-center`}>
+        <PctCell value={asset.pct1Y} dense={dense} />
+      </td>
+    </tr>
+  )
+})
+
 export function AssetTable({ assets, getTightness, dense = false, highlight = "", newSymbols, starred, onToggleStar, onRowClick }: Props) {
   const [sortKey, setSortKey] = useState<SortKey>("conviction")
   const [sortDir, setSortDir] = useState<SortDir>("desc")
+  const containerRef = useRef<HTMLDivElement>(null)
+  const [windowRange, setWindowRange] = useState<{ start: number; end: number }>({ start: 0, end: 50 })
+
+  const rowHeight = dense ? 30 : 42
 
   const sorted = useMemo(() => {
     return [...assets].sort((a, b) => {
@@ -156,16 +372,58 @@ export function AssetTable({ assets, getTightness, dense = false, highlight = ""
     })
   }, [assets, sortKey, sortDir, getTightness])
 
-  const handleSort = (key: SortKey) => {
-    if (key === sortKey) {
-      setSortDir((d) => (d === "asc" ? "desc" : "asc"))
-    } else {
-      setSortKey(key)
-      setSortDir("desc")
+  // Window-based virtualization: renders only rows near the viewport (~45 DOM rows
+  // instead of 1,000+), keeping scroll locked at 60/120fps and tab switches < 4ms.
+  const updateVisibleRange = useCallback(() => {
+    if (sorted.length <= 80) {
+      setWindowRange((prev) => (prev.start === 0 && prev.end === sorted.length ? prev : { start: 0, end: sorted.length }))
+      return
     }
-  }
+    const el = containerRef.current
+    if (!el) return
+    const rect = el.getBoundingClientRect()
+    const viewportH = window.innerHeight || 900
+    const headerH = 38
+    const scrolledPastTop = Math.max(0, -(rect.top + headerH))
+    const visibleCount = Math.ceil(viewportH / rowHeight)
+    const maxStart = Math.max(0, sorted.length - visibleCount)
+    const visibleStart = Math.min(maxStart, Math.floor(scrolledPastTop / rowHeight))
+    const start = Math.max(0, visibleStart - OVERSCAN)
+    const end = Math.min(sorted.length, visibleStart + visibleCount + OVERSCAN)
+    setWindowRange((prev) => (prev.start === start && prev.end === end ? prev : { start, end }))
+  }, [rowHeight, sorted.length])
 
-  const cellV = dense ? "py-0.5" : "py-1.5"
+  useEffect(() => {
+    let raf = 0
+    const onScrollOrResize = () => {
+      if (raf) return
+      raf = window.requestAnimationFrame(() => {
+        raf = 0
+        updateVisibleRange()
+      })
+    }
+    const init = window.requestAnimationFrame(updateVisibleRange)
+    window.addEventListener("scroll", onScrollOrResize, { passive: true })
+    window.addEventListener("resize", onScrollOrResize, { passive: true })
+    return () => {
+      window.cancelAnimationFrame(init)
+      if (raf) window.cancelAnimationFrame(raf)
+      window.removeEventListener("scroll", onScrollOrResize)
+      window.removeEventListener("resize", onScrollOrResize)
+    }
+  }, [updateVisibleRange])
+
+  const handleSort = useCallback((key: SortKey) => {
+    setSortKey((prevKey) => {
+      if (prevKey === key) {
+        setSortDir((d) => (d === "asc" ? "desc" : "asc"))
+        return prevKey
+      }
+      setSortDir("desc")
+      return key
+    })
+  }, [])
+
   const thV = dense ? "py-1" : "py-2"
 
   if (assets.length === 0) {
@@ -184,8 +442,15 @@ export function AssetTable({ assets, getTightness, dense = false, highlight = ""
     )
   }
 
+  const start = sorted.length <= 80 ? 0 : Math.min(windowRange.start, Math.max(0, sorted.length - 1))
+  const end = sorted.length <= 80 ? sorted.length : Math.min(Math.max(windowRange.end, start + 1), sorted.length)
+  const visibleSlice = sorted.slice(start, end)
+  const topPad = start * rowHeight
+  const bottomPad = Math.max(0, (sorted.length - end) * rowHeight)
+
   return (
     <div
+      ref={containerRef}
       className="rounded-lg border overflow-hidden"
       style={{
         backgroundColor: "var(--sol-base3)",
@@ -344,193 +609,29 @@ export function AssetTable({ assets, getTightness, dense = false, highlight = ""
             </tr>
           </thead>
           <tbody>
-            {sorted.map((asset, i) => (
-              <tr
-                key={`${asset.category}-${asset.symbol}`}
-                className="stock-row"
-                onClick={() => onRowClick?.(asset)}
-                style={{
-                  borderBottom: "1px solid rgba(147,161,161,0.12)",
-                  animationDelay: `${Math.min(i * 8, 300)}ms`,
-                  cursor: onRowClick ? "pointer" : "default",
-                }}
-              >
-                <td className={`px-2 ${cellV} text-center`}>
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      onToggleStar?.(asset.symbol)
-                    }}
-                    className="cursor-pointer transition-colors"
-                    style={{
-                      color: starred?.has(asset.symbol) ? "var(--sol-yellow)" : "var(--sol-base1)",
-                    }}
-                    title={starred?.has(asset.symbol) ? "Unstar" : "Star this ticker"}
-                  >
-                    <Star
-                      size={14}
-                      fill={starred?.has(asset.symbol) ? "currentColor" : "none"}
-                      strokeWidth={starred?.has(asset.symbol) ? 0 : 1.5}
-                    />
-                  </button>
-                </td>
-                <td className={`px-2 ${cellV} sticky-col`}>
-                  <div className="flex items-center gap-1.5">
-                    <ChartHover
-                      symbol={asset.symbol}
-                      name={asset.name}
-                      category={asset.category}
-                      chartSymbol={asset.chartSymbol}
-                    >
-                      <span
-                        className="font-bold"
-                        style={{
-                          color: "var(--sol-base02)",
-                          fontSize: dense ? "11px" : "12px",
-                          fontFamily: "ui-monospace, SFMono-Regular, monospace",
-                        }}
-                      >
-                        <HighlightText text={asset.symbol} query={highlight} />
-                      </span>
-                    </ChartHover>
-                    {asset.tokenSymbol && (
-                      <Badge
-                        variant="secondary"
-                        className="px-1 py-0 cursor-pointer"
-                        style={{
-                          backgroundColor: "rgba(108, 113, 196, 0.12)",
-                          color: "var(--sol-violet)",
-                          fontSize: "9px",
-                          height: "14px",
-                        }}
-                        title={`Tokenized: ${asset.tokenSymbol} on ${asset.venue || "xStocks"}`}
-                        onClick={() => {
-                          navigator.clipboard.writeText(asset.tokenSymbol!)
-                        }}
-                      >
-                        {asset.tokenSymbol}
-                      </Badge>
-                    )}
-                    {asset.tightness && asset.tightness.length > 0 && (
-                      <Badge
-                        variant="secondary"
-                        className="px-1 py-0"
-                        style={{
-                          backgroundColor: "rgba(42, 161, 152, 0.10)",
-                          color: "var(--sol-cyan)",
-                          fontSize: "9px",
-                          height: "14px",
-                        }}
-                        title={`Tight base — MA compression ${asset.coilTightness !== undefined ? asset.coilTightness.toFixed(1) : "<4"} ADR units (research threshold: 4)`}
-                      >
-                        T
-                      </Badge>
-                    )}
-                    {newSymbols?.has(asset.symbol) && (
-                      <Badge
-                        variant="secondary"
-                        className="px-1 py-0"
-                        style={{
-                          backgroundColor: "rgba(220, 50, 47, 0.12)",
-                          color: "var(--sol-red)",
-                          fontSize: "9px",
-                          height: "14px",
-                        }}
-                        title="New since your last visit — coil setup or top setup score"
-                      >
-                        New
-                      </Badge>
-                    )}
-                    <AnalystRatingPill rating={asset.analystRating} />
-                  </div>
-                </td>
-                <td className={`px-2 ${cellV}`}>
-                  <div className="leading-tight">
-                    <div
-                      style={{
-                        color: "var(--sol-base02)",
-                        fontSize: dense ? "10px" : "11px",
-                        fontWeight: 600,
-                      }}
-                    >
-                      <HighlightText text={asset.sector} query={highlight} />
-                    </div>
-                    <div
-                      className="truncate max-w-[120px]"
-                      style={{
-                        color: "var(--sol-base01)",
-                        fontSize: dense ? "9px" : "9px",
-                      }}
-                    >
-                      {asset.subsector || asset.industry}
-                    </div>
-                  </div>
-                </td>
-                <td className={`px-2 ${cellV}`}>
-                  <ConvictionPill asset={asset} />
-                </td>
-                <td className={`px-2 ${cellV}`}>
-                  <CoilPill asset={asset} />
-                </td>
-                <td className={`px-2 ${cellV}`}>
-                  <ScorePill value={asset.momentumRank ?? 50} kind="rank" />
-                </td>
-                <td className={`px-2 ${cellV}`}>
-                  <ScorePill
-                    value={asset.setupScore ?? (getTightness ? getTightness(asset) : 0) ?? 0}
-                    kind="setup"
-                  />
-                </td>
-                <td className={`px-2 ${cellV}`}>
-                  <ScorePill value={asset.riskScore ?? 0} kind="risk" />
-                </td>
-                <td
-                  className={`px-2 ${cellV} font-medium tabular-nums`}
-                  style={{ color: "var(--sol-base00)", fontSize: dense ? "10px" : "11px" }}
-                >
-                  {asset.adrPercent?.toFixed(1) ?? "-"}%
-                </td>
-                <td className={`px-2 ${cellV}`}>
-                  <div className="flex gap-0.5">
-                    {[asset.ma10, asset.ma20, asset.ma50, asset.ma200].map((ma, j) => (
-                      <span
-                        key={j}
-                        className="inline-flex items-center"
-                        style={{
-                          color: ma === "up" ? "var(--sol-green)" : "var(--sol-red)",
-                          opacity: 0.75,
-                        }}
-                        title={["10", "20", "50", "200"][j]}
-                      >
-                        {ma === "up" ? (
-                          <TrendingUp className="w-2.5 h-2.5" />
-                        ) : (
-                          <TrendingDown className="w-2.5 h-2.5" />
-                        )}
-                      </span>
-                    ))}
-                  </div>
-                </td>
-                <td className={`px-2 ${cellV}`}>
-                  <TagList tags={asset.tags} />
-                </td>
-                <td className={`px-2 ${cellV} text-center`}>
-                  <PctCell value={asset.change24h ?? 0} dense={dense} />
-                </td>
-                <td className={`px-2 ${cellV} text-center`}>
-                  <PctCell value={asset.pct1M} dense={dense} />
-                </td>
-                <td className={`px-2 ${cellV} text-center`}>
-                  <PctCell value={asset.pct3M} dense={dense} />
-                </td>
-                <td className={`px-2 ${cellV} text-center`}>
-                  <PctCell value={asset.pct6M} dense={dense} />
-                </td>
-                <td className={`px-2 ${cellV} text-center`}>
-                  <PctCell value={asset.pct1Y} dense={dense} />
-                </td>
+            {topPad > 0 && (
+              <tr aria-hidden="true">
+                <td colSpan={16} style={{ height: topPad, padding: 0, border: 0 }} />
               </tr>
+            )}
+            {visibleSlice.map((asset) => (
+              <AssetRow
+                key={`${asset.category}-${asset.symbol}`}
+                asset={asset}
+                dense={dense}
+                highlight={highlight}
+                isStarred={starred?.has(asset.symbol) ?? false}
+                isNew={newSymbols?.has(asset.symbol) ?? false}
+                fallbackSetup={getTightness ? getTightness(asset) : 0}
+                onToggleStar={onToggleStar}
+                onRowClick={onRowClick}
+              />
             ))}
+            {bottomPad > 0 && (
+              <tr aria-hidden="true">
+                <td colSpan={16} style={{ height: bottomPad, padding: 0, border: 0 }} />
+              </tr>
+            )}
           </tbody>
         </table>
       </div>

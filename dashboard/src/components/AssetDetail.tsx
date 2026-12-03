@@ -1,17 +1,22 @@
 import { useEffect, useState } from "react"
 import { createPortal } from "react-dom"
 import { X, TrendingUp, TrendingDown, Minus, MessageCircle, Sparkles } from "lucide-react"
-import type { ScreenerAsset, NitterTweet } from "../types"
+import type { FlowEntry, ScreenerAsset, NitterTweet } from "../types"
 import { fetchTweets, fetchInsight } from "../lib/api"
 import { Markdown } from "./Markdown"
 import { FlowPanels } from "./FlowPanels"
 
+const FINVIZ_CRYPTO_SYMBOLS = new Set([
+  "AAVE","ADA","APT","ATOM","AVAX","BCH","BNB","BTC","DOGE","DOT","ETH","HBAR","ICP","LINK","LTC","NEAR","OP","POL","SHIB","SOL","SUI","S","TAO","TON","TRUMP","TRX","UNI","WLFI","XLM","XRP","ZEC",
+])
+
 interface Props {
   asset: ScreenerAsset | null
+  initialFlowEntry?: FlowEntry | null
   onClose: () => void
 }
 
-export function AssetDetail({ asset, onClose }: Props) {
+export function AssetDetail({ asset, initialFlowEntry, onClose }: Props) {
   const [tweets, setTweets] = useState<NitterTweet[]>([])
   const [tweetLoading, setTweetLoading] = useState(true)
   const [insight, setInsight] = useState<string>("")
@@ -59,9 +64,6 @@ export function AssetDetail({ asset, onClose }: Props) {
   const tradingViewUrl = isCrypto
     ? `https://www.tradingview.com/chart/?symbol=BINANCE:${asset.symbol.toUpperCase()}USDT`
     : `https://www.tradingview.com/chart/?symbol=${asset.symbol.toUpperCase()}`
-  const FINVIZ_CRYPTO_SYMBOLS = new Set([
-    "AAVE","ADA","APT","ATOM","AVAX","BCH","BNB","BTC","DOGE","DOT","ETH","HBAR","ICP","LINK","LTC","NEAR","OP","POL","SHIB","SOL","SUI","S","TAO","TON","TRUMP","TRX","UNI","WLFI","XLM","XRP","ZEC",
-  ])
   const cryptoChartUrl = FINVIZ_CRYPTO_SYMBOLS.has(finvizSymbol.toUpperCase())
     ? `https://finviz.com/crypto_charts.ashx?t=${finvizSymbol.toUpperCase()}USD&ty=c&ta=1&p=d&s=l`
     : yahooUrl
@@ -314,7 +316,12 @@ export function AssetDetail({ asset, onClose }: Props) {
           </div>
 
           {/* Options flow + probable catalyst */}
-          <FlowPanels symbol={asset.symbol} category={asset.category} />
+          <FlowPanels
+            symbol={asset.symbol}
+            category={asset.category}
+            initialFlow={initialFlowEntry?.flow ?? null}
+            initialCatalyst={initialFlowEntry?.catalyst ?? null}
+          />
 
           {/* AI Insight */}
           <div

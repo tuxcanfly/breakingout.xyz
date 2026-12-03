@@ -1,5 +1,7 @@
 import { config as dotenvConfig } from "dotenv"
-import { existsSync } from "fs"
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "fs"
+import { gzipSync } from "zlib"
+import { createHash } from "crypto"
 import express from "express"
 import cors from "cors"
 import path from "path"
@@ -16,12 +18,14 @@ if (existsSync("/etc/secrets/.env")) {
 }
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
+const DATA_DIR = path.resolve(__dirname, "../data")
+const SNAPSHOT_FILE = path.join(DATA_DIR, "dashboard-cache.json")
 
 const app = express()
 app.use(cors())
 app.use(express.json())
 
-let dashboardData: DashboardData = {
+const EMPTY_DATA: DashboardData = {
   stocks: [],
   crypto: [],
   etfs: [],
@@ -39,10 +43,63 @@ let dashboardData: DashboardData = {
   lastUpdated: new Date(0).toISOString(),
 }
 
+function loadWarmSnapshot(): DashboardData {
+  try {
+    if (!existsSync(SNAPSHOT_FILE)) return EMPTY_DATA
+    const parsed = JSON.parse(readFileSync(SNAPSHOT_FILE, "utf8")) as DashboardData
+    if (parsed && Array.isArray(parsed.stocks) && parsed.market) return parsed
+  } catch {
+    // Corrupt or unreadable cache — fall back cleanly.
+  }
+  return EMPTY_DATA
+}
+
+function saveWarmSnapshot(data: DashboardData): void {
+  try {
+    mkdirSync(DATA_DIR, { recursive: true })
+    writeFileSync(SNAPSHOT_FILE, JSON.stringify(data))
+  } catch {
+    // Ephemeral FS — cache is best-effort.
+  }
+}
+
+let dashboardData: DashboardData = loadWarmSnapshot()
+
 const REFRESH_MS = 15 * 60 * 1000
 let isRefreshing = false
 let refreshError: string | null = null
 let nextRefreshAt: number | null = null
+
+let serializedKey = ""
+let serializedJson: Buffer | null = null
+let serializedGzip: Buffer | null = null
+let serializedEtag = ""
+
+function getSerializedDashboard() {
+  const staleMs = Date.now() - new Date(dashboardData.lastUpdated).getTime()
+  const stale = staleMs > 30 * 60 * 1000
+  const key = `${dashboardData.lastUpdated}|${stale}|${isRefreshing}|${refreshError ?? ""}|${nextRefreshAt ?? ""}`
+  if (key !== serializedKey || !serializedJson || !serializedGzip) {
+    const payload: DashboardData = {
+      ...dashboardData,
+      _meta: {
+        stale,
+        refreshing: isRefreshing,
+        error: refreshError,
+        nextRefresh: nextRefreshAt ? new Date(nextRefreshAt).toISOString() : null,
+      },
+    }
+    serializedJson = Buffer.from(JSON.stringify(payload))
+    serializedGzip = gzipSync(serializedJson, { level: 6 })
+    serializedEtag = `"${createHash("sha1").update(serializedJson).digest("hex").slice(0, 16)}"`
+    serializedKey = key
+  }
+  return { json: serializedJson, gzip: serializedGzip, etag: serializedEtag }
+}
+
+function invalidateCache() {
+  serializedKey = ""
+}
 
 // Keep last-good arrays when an upstream returns nothing — a TradingView or
 // Nitter blip used to blank whole categories until the next 15-min cycle.
@@ -66,11 +123,14 @@ async function refreshData() {
   if (isRefreshing) return
   isRefreshing = true
   refreshError = null
+  invalidateCache()
   const start = Date.now()
 
   try {
     const data = await fetchAllAssets()
     dashboardData = { ...mergeKeepingLastGood(dashboardData, data), lastUpdated: new Date().toISOString() }
+    saveWarmSnapshot(dashboardData)
+    invalidateCache()
     const elapsed = ((Date.now() - start) / 1000).toFixed(1)
     console.log(
       `[${elapsed}s] Data refreshed: ${data.stocks.length} stocks, ${data.crypto.length} crypto, ${data.etfs.length} ETFs, ${data.commodities.length} commodities`
@@ -81,23 +141,27 @@ async function refreshData() {
   } finally {
     isRefreshing = false
     nextRefreshAt = Date.now() + REFRESH_MS
+    invalidateCache()
   }
 }
 
 // ── API routes ─────────────────────────────────────────────────────────────
 
-app.get("/api/dashboard", (_req, res) => {
-  const staleMs = Date.now() - new Date(dashboardData.lastUpdated).getTime()
-  const stale = staleMs > 30 * 60 * 1000
-  res.json({
-    ...dashboardData,
-    _meta: {
-      stale,
-      refreshing: isRefreshing,
-      error: refreshError,
-      nextRefresh: nextRefreshAt ? new Date(nextRefreshAt).toISOString() : null,
-    },
-  })
+app.get("/api/dashboard", (req, res) => {
+  const { json, gzip, etag } = getSerializedDashboard()
+  res.setHeader("ETag", etag)
+  res.setHeader("Cache-Control", "no-cache")
+  if (req.headers["if-none-match"] === etag) {
+    return res.status(304).end()
+  }
+  const acceptEncoding = String(req.headers["accept-encoding"] || "")
+  res.setHeader("Content-Type", "application/json; charset=utf-8")
+  if (acceptEncoding.includes("gzip")) {
+    res.setHeader("Content-Encoding", "gzip")
+    res.setHeader("Vary", "Accept-Encoding")
+    return res.send(gzip)
+  }
+  return res.send(json)
 })
 
 app.get("/api/market", (_req, res) => res.json(dashboardData.market))
@@ -179,7 +243,7 @@ app.get("/api/health", (_req, res) => {
 // ── Static frontend ────────────────────────────────────────────────────────
 
 const distPath = path.resolve(__dirname, "../dist")
-app.use(express.static(distPath))
+app.use(express.static(distPath, { maxAge: "1d" }))
 
 app.use((req, res, next) => {
   if (req.path.startsWith("/api") || req.path.includes(".")) return next()
@@ -196,6 +260,9 @@ const PORT = parseInt(process.env.PORT || "3001")
 app.listen(PORT, () => {
   console.log(`Server running on http://localhost:${PORT}`)
   console.log(`Frontend: http://localhost:${PORT}`)
+  if (dashboardData.stocks.length > 0) {
+    console.log(`Warm-started with ${dashboardData.stocks.length} cached stocks from disk`)
+  }
 })
 
 refreshData().then(() => {

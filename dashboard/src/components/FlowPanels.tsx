@@ -6,6 +6,8 @@ import { Zap, CalendarClock, TrendingUp, TrendingDown, MinusCircle, ExternalLink
 interface Props {
   symbol: string
   category: string
+  initialFlow?: OptionsFlow | null
+  initialCatalyst?: CatalystReport | null
 }
 
 const money = (n: number) => (n >= 1e6 ? `$${(n / 1e6).toFixed(1)}M` : `$${Math.round(n / 1e3)}K`)
@@ -23,16 +25,16 @@ const SOURCE_NOTE: Record<string, string> = {
   deribit: "Deribit public options book (crypto)",
 }
 
-export function FlowPanels({ symbol, category }: Props) {
-  const [flow, setFlow] = useState<OptionsFlow | null>(null)
-  const [catalyst, setCatalyst] = useState<CatalystReport | null>(null)
+export function FlowPanels({ symbol, category, initialFlow = null, initialCatalyst = null }: Props) {
+  const [flow, setFlow] = useState<OptionsFlow | null>(initialFlow)
+  const [catalyst, setCatalyst] = useState<CatalystReport | null>(initialCatalyst)
   const [reason, setReason] = useState<string | null>(null)
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(!initialFlow)
 
   useEffect(() => {
+    // If dashboard already supplied flow + catalyst, render in 0ms without refetching.
+    if (initialFlow && initialCatalyst) return
     let cancelled = false
-    // No synchronous setLoading here: AssetDetail is keyed by symbol, so this
-    // component remounts per asset and `loading` already starts true.
     fetchFlowDetail(symbol, category)
       .then((r) => {
         if (cancelled) return
@@ -43,7 +45,7 @@ export function FlowPanels({ symbol, category }: Props) {
       .catch(() => { if (!cancelled) setReason("Options lookup failed.") })
       .finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
-  }, [symbol, category])
+  }, [symbol, category, initialFlow, initialCatalyst])
 
   if (loading) {
     return (

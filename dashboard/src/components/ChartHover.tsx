@@ -80,6 +80,7 @@ export const ChartHover = memo(function ChartHover({
   const [tweetLoading, setTweetLoading] = useState(false)
   const triggerRef = useRef<HTMLSpanElement>(null)
   const timerRef = useRef<TimeoutId | null>(null)
+  const openTimerRef = useRef<TimeoutId | null>(null)
 
   const chart = useChartSource(symbol, category, chartSymbol)
 
@@ -106,15 +107,23 @@ export const ChartHover = memo(function ChartHover({
 
   const show = () => {
     if (timerRef.current) clearTimeout(timerRef.current)
-    setOpen(true)
-    setTweetLoading(true)
-    fetchTweets(symbol)
-      .then((res) => setTweets(res.tweets))
-      .catch(() => setTweets([]))
-      .finally(() => setTweetLoading(false))
+    if (open) return
+    // Hover-intent delay prevents rapid scrolling/sweeping across rows from
+    // firing bursts of /api/tweets requests and portal mounts.
+    if (openTimerRef.current) clearTimeout(openTimerRef.current)
+    openTimerRef.current = setTimeout(() => {
+      computePos()
+      setOpen(true)
+      setTweetLoading(true)
+      fetchTweets(symbol)
+        .then((res) => setTweets(res.tweets))
+        .catch(() => setTweets([]))
+        .finally(() => setTweetLoading(false))
+    }, 200)
   }
 
   const hide = () => {
+    if (openTimerRef.current) clearTimeout(openTimerRef.current)
     timerRef.current = setTimeout(() => setOpen(false), 150)
   }
 
@@ -133,6 +142,7 @@ export const ChartHover = memo(function ChartHover({
   useEffect(
     () => () => {
       if (timerRef.current) clearTimeout(timerRef.current)
+      if (openTimerRef.current) clearTimeout(openTimerRef.current)
     },
     []
   )

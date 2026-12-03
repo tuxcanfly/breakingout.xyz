@@ -16,6 +16,7 @@ import { XSTOCK_PRODUCTS, AMEX_ETFS } from "./xstocks.js"
 import { fetchTrackedIntel, type TrackedIntel } from "./nitter.js"
 import { fetchTopCryptoSymbols } from "./binance.js"
 import { scanFlow } from "./flow-scan.js"
+import { assignThemes } from "./themes.js"
 import { SP500_STOCKS, EXTRA_STOCKS, EUROPEAN_STOCKS, ETF_UNIVERSE, CRYPTO_UNIVERSE, COMMODITY_UNIVERSE, CANADIAN_ETFS } from "./universe.js"
 
 interface CacheEntry<T> { data: T; timestamp: number }
@@ -34,7 +35,7 @@ function setCache<T>(key: string, data: T): void {
 
 // ── TradingView scanner ────────────────────────────────────────────────────
 
-const TV_COLS = ["name","close","volume","Perf.1M","Perf.3M","Perf.6M","Perf.Y","Volatility.D","SMA20","SMA50","SMA200","RSI","change","SMA10","High.3M"]
+const TV_COLS = ["name","close","volume","Perf.1M","Perf.3M","Perf.6M","Perf.Y","Volatility.D","SMA20","SMA50","SMA200","RSI","change","SMA10","High.3M","Perf.W"]
 
 interface AssetMeta {
   displaySymbol?: string
@@ -46,8 +47,8 @@ interface AssetMeta {
   chartSymbol?: string
 }
 
-async function scanTV(endpoint: string, tickers: string[], batchSize = 80): Promise<{ symbol: string; v: number[] }[]> {
-  const results: { symbol: string; v: number[] }[] = []
+async function scanTV(endpoint: string, tickers: string[], batchSize = 80): Promise<{ symbol: string; v: (number | null)[] }[]> {
+  const results: { symbol: string; v: (number | null)[] }[] = []
   for (let i = 0; i < tickers.length; i += batchSize) {
     const chunk = tickers.slice(i, i + batchSize)
     const chunkResults = await scanTVChunkWithRetry(endpoint, chunk)
@@ -59,25 +60,48 @@ async function scanTV(endpoint: string, tickers: string[], batchSize = 80): Prom
   return results
 }
 
-async function scanTVChunkWithRetry(endpoint: string, tickers: string[], retries = 2): Promise<{ symbol: string; v: number[] }[]> {
+async function scanTVChunkWithRetry(endpoint: string, tickers: string[], retries = 2): Promise<{ symbol: string; v: (number | null)[] }[]> {
+  // TradingView's `symbols.tickers` requires EXCHANGE:SYMBOL (e.g. AMEX:SPY,
+  // BINANCE:BTCUSDT) and returns empty for bare tickers like ["AAPL","NVDA"].
+  // For bare US tickers, filter by `name in_range` on primary US exchanges.
+  const hasExchangePrefix = tickers.length > 0 && tickers.every((t) => t.includes(":"))
+  const payload = hasExchangePrefix
+    ? {
+        symbols: { tickers, query: { types: [] } },
+        columns: TV_COLS,
+        range: [0, tickers.length],
+      }
+    : {
+        filter: [
+          { left: "name", operation: "in_range", right: tickers },
+          { left: "exchange", operation: "in_range", right: ["NASDAQ", "NYSE", "AMEX"] },
+        ],
+        columns: TV_COLS,
+        range: [0, Math.max(tickers.length * 2, 100)],
+      }
+
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
       const res = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          symbols: { tickers, query: { types: [] } },
-          columns: TV_COLS,
-          range: [0, tickers.length],
-        }),
+        body: JSON.stringify(payload),
         signal: AbortSignal.timeout(15000),
       })
       if (!res.ok) throw new Error(`TV ${endpoint} returned ${res.status}`)
       const data = await res.json() as { data?: unknown }
-      return ((data.data ?? []) as { s: string; d: unknown[] }[]).map((r) => ({
+      const raw = ((data.data ?? []) as { s: string; d: unknown[] }[]).map((r) => ({
         symbol: r.s.split(":")[1] || r.s,
-        v: r.d as number[],
+        v: r.d as (number | null)[],
       }))
+      if (hasExchangePrefix) return raw
+      // Deduplicate in case a ticker appears on multiple exchanges (keep highest volume).
+      const best = new Map<string, { symbol: string; v: (number | null)[] }>()
+      for (const row of raw) {
+        const prev = best.get(row.symbol)
+        if (!prev || ((row.v[2] ?? 0) > (prev.v[2] ?? 0))) best.set(row.symbol, row)
+      }
+      return [...best.values()]
     } catch (err) {
       if (attempt === retries) {
         console.error(`TV chunk failed after ${retries + 1} attempts:`, err instanceof Error ? err.message : String(err))
@@ -95,7 +119,7 @@ function sleep(ms: number): Promise<void> {
   return promise
 }
 
-function makeAsset(symbol: string, v: number[], cat: AssetCategory, meta: AssetMeta = {}): ScreenerAsset {
+function makeAsset(symbol: string, v: (number | null)[], cat: AssetCategory, meta: AssetMeta = {}): ScreenerAsset {
   const close = (v[1] as number) || 0
   const pct1M = (v[3] as number) || 0
   const pct3M = (v[4] as number) || 0
@@ -108,6 +132,7 @@ function makeAsset(symbol: string, v: number[], cat: AssetCategory, meta: AssetM
   const vol = (v[2] as number) || 0
   const sma10 = (v[13] as number) || 0
   const high3M = (v[14] as number) || 0
+  const pct1W = typeof v[15] === "number" ? parseFloat(v[15].toFixed(1)) : undefined
   const rsi = (v[11] as number) || undefined
   const up = (s: number) => close >= s ? "up" as const : "down" as const
   const displaySymbol = meta.displaySymbol || symbol
@@ -134,6 +159,7 @@ function makeAsset(symbol: string, v: number[], cat: AssetCategory, meta: AssetM
     ma20: up(sma20),
     ma50: up(sma50),
     ma200: up(sma200),
+    pct1W,
     pct1M: parseFloat(pct1M.toFixed(1)),
     pct3M: parseFloat(pct3M.toFixed(1)),
     pct6M: parseFloat(pct6M.toFixed(1)),
@@ -190,7 +216,7 @@ async function fetchStocks(): Promise<ScreenerAsset[]> {
     let assets: ScreenerAsset[] = []
     try {
       const rows = await scanTV("https://scanner.tradingview.com/america/scan", allStockSymbols)
-      assets = rows.filter((r) => r.v[1] > 0).map((r) => makeAsset(r.symbol, r.v, "stocks"))
+      assets = rows.filter((r) => (r.v[1] ?? 0) > 0).map((r) => makeAsset(r.symbol, r.v, "stocks"))
     } catch (err) {
       console.error("Stocks TradingView fetch:", err instanceof Error ? err.message : String(err))
     }
@@ -273,7 +299,7 @@ async function fetchETFs(): Promise<ScreenerAsset[]> {
     let assets: ScreenerAsset[] = []
     try {
       const rows = await scanTV("https://scanner.tradingview.com/america/scan", etfSymbols)
-      assets = rows.filter((r) => r.v[1] > 0).map((r) => makeAsset(r.symbol, r.v, "etfs"))
+      assets = rows.filter((r) => (r.v[1] ?? 0) > 0).map((r) => makeAsset(r.symbol, r.v, "etfs"))
     } catch (err) {
       console.error("ETFs TradingView fetch:", err instanceof Error ? err.message : String(err))
     }
@@ -311,7 +337,7 @@ async function fetchCommodities(): Promise<ScreenerAsset[]> {
   try {
     const rows = await scanTV("https://scanner.tradingview.com/america/scan", COMMODITY_UNIVERSE)
     const assets = withXStockMeta(
-      rows.filter((r) => r.v[1] > 0).map((r) => makeAsset(r.symbol, r.v, "commodities")),
+      rows.filter((r) => (r.v[1] ?? 0) > 0).map((r) => makeAsset(r.symbol, r.v, "commodities")),
       ETF_XSTOCKS,
     )
     setCache("commodities", assets)
@@ -338,7 +364,7 @@ async function fetchCrypto(): Promise<ScreenerAsset[]> {
     try {
       const tvTickers = cryptoTickers.map((s) => `BINANCE:${s}`)
       const rows = await scanTV("https://scanner.tradingview.com/crypto/scan", tvTickers)
-      assets = rows.filter((r) => r.v[1] > 0).map((r) => {
+      assets = rows.filter((r) => (r.v[1] ?? 0) > 0).map((r) => {
         const raw = r.symbol.replace("USDT", "").replace("PERP", "")
         return makeAsset(raw, r.v, "crypto", {
           name: raw,
@@ -722,7 +748,8 @@ export async function fetchAllAssets() {
 
   const baseStocks = [...stocks, ...extraAssets]
   const allForSignals = [...baseStocks, ...crypto, ...etfs, ...commodities]
-  const signaled = computeSignals(allForSignals, market)
+  const signaledRaw = computeSignals(allForSignals, market)
+  const signaled = await assignThemes(signaledRaw, intel.feed)
   const byKey = new Map(signaled.map((a) => [`${a.category}:${a.symbol}`, a]))
   const pick = (items: ScreenerAsset[]) => items.map((a) => byKey.get(`${a.category}:${a.symbol}`) || a)
 

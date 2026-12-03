@@ -1,3 +1,4 @@
+import { memo, useMemo } from "react"
 import type { ScreenerAsset } from "../types"
 
 interface Props {
@@ -14,8 +15,8 @@ interface SectorSummary {
   leaders: ScreenerAsset[]
 }
 
-export function SectorHeatmap({ assets, onSelectSector, activeSector }: Props) {
-  const sectors = summarizeSectors(assets)
+export const SectorHeatmap = memo(function SectorHeatmap({ assets, onSelectSector, activeSector }: Props) {
+  const sectors = useMemo(() => summarizeSectors(assets), [assets])
   if (sectors.length === 0) return null
 
   return (
@@ -75,30 +76,36 @@ export function SectorHeatmap({ assets, onSelectSector, activeSector }: Props) {
       </div>
     </section>
   )
-}
+})
 
 function summarizeSectors(assets: ScreenerAsset[]): SectorSummary[] {
   const groups = new Map<string, ScreenerAsset[]>()
   for (const asset of assets) {
     const sector = asset.sector || "Other"
-    groups.set(sector, [...(groups.get(sector) || []), asset])
+    let list = groups.get(sector)
+    if (!list) {
+      list = []
+      groups.set(sector, list)
+    }
+    list.push(asset)
   }
 
   return [...groups.entries()]
     .map(([sector, items]) => {
-      const avgPct1M = average(items.map((a) => a.pct1M))
-      const avgRank = average(items.map((a) => a.momentumRank || 50))
+      let sumPct = 0
+      let sumRank = 0
+      for (const a of items) {
+        sumPct += a.pct1M
+        sumRank += a.momentumRank || 50
+      }
+      const avgPct1M = sumPct / items.length
+      const avgRank = sumRank / items.length
       const leaders = [...items]
         .sort((a, b) => (b.momentumRank || 0) - (a.momentumRank || 0))
         .slice(0, 3)
       return { sector, count: items.length, avgPct1M, avgRank, leaders }
     })
     .sort((a, b) => b.avgRank - a.avgRank)
-}
-
-function average(values: number[]): number {
-  if (values.length === 0) return 0
-  return values.reduce((sum, v) => sum + v, 0) / values.length
 }
 
 function sectorTone(rank: number) {
