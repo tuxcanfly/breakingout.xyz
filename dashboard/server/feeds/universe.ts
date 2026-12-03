@@ -82,14 +82,13 @@ export const EXTRA_STOCKS = [
 "MDB","MEDP","MGNI","MKSI","MOD","MP","MRNA","MSTR","MTSI","MXL",
 "NAVN","NBIS","NU","NVTS","NWL","OKLO","OKTA","ON","ONDS","ONTO",
 "OPEN","OSCR","OUST","PACB","PBF","PENG","PLUG","POET","POWI","POWL",
-"PRCT","QBTS","QNT","QRVO","QTEX","QUBT","QUCY","RBLX","RCAT","RDDT",
-"RELL","RELY","RGNT","RGTI","RHI","RIOT","RIVN","RKLB","RLAY","RMBS",
-"ROKU","RXRX","SATL","SDGR","SEDG","SHAZ","SHOP","SIMO","SITM","SLAB",
-"SLNH","SMR","SNAP","SNOW","SOFI","SOUN","SPCX","SPOT","SQ","STI",
-"STM","STRL","STUB","SYM","SYNA","TEAM","TEM","TENB","TOST","TSEM",
-"TWLO","TXG","U","UEC","UMAC","UMC","UPST","VFS","VICR","VIVO",
-"VKTX","VRNS","VSH","VSXY","W","WING","WOLF","WRBY","WULF","YSS",
-"ZS"
+"PRCT","QBTS","QNT","QTEX","QUBT","QUCY","RBLX","RCAT","RDDT","RELL",
+"RELY","RGNT","RGTI","RHI","RIOT","RIVN","RKLB","RLAY","RMBS","ROKU",
+"RXRX","SATL","SDGR","SEDG","SHAZ","SHOP","SIMO","SITM","SLAB","SLNH",
+"SMR","SNAP","SNOW","SOFI","SOUN","SPCX","SPOT","SQ","STI","STM",
+"STRL","STUB","SYM","SYNA","TEAM","TEM","TENB","TOST","TSEM","TWLO",
+"TXG","U","UEC","UMAC","UMC","UPST","VFS","VICR","VIVO","VKTX",
+"VRNS","VSH","VSXY","W","WING","WOLF","WRBY","WULF","YSS","ZS"
 ]
 
 // ── ETF universe ──────────────────────────────────────────────────────────
@@ -188,4 +187,55 @@ export const COMMODITY_UNIVERSE = [
   "AMEX:GLD","AMEX:SLV","AMEX:USO","AMEX:UNG","AMEX:DBC","AMEX:PPLT","AMEX:PALL","AMEX:CPER","AMEX:WEAT","AMEX:CORN",
   "AMEX:SOYB","AMEX:CANE","AMEX:COW","AMEX:BAL","AMEX:CAFE","AMEX:SGG","AMEX:JO","AMEX:NIB","AMEX:DBA","AMEX:JJG",
   "AMEX:GLDM","AMEX:IAU","AMEX:BNO","AMEX:OIL","AMEX:UGA","AMEX:GSG","AMEX:DJP","AMEX:USCI",
+]
+
+// ── Canadian ETFs (TSX) ───────────────────────────────────────────────────
+// Reddit/Twitter favorites for TFSAs: all-in-one asset-allocation portfolios,
+// S&P 500 / Nasdaq 100 trackers, bonds, cash equivalents and dividends.
+// TradingView's US scanner won't have these, so they're resolved via Yahoo
+// fallback with the .TO suffix while displaying the bare ticker.
+export const CANADIAN_ETFS: { symbol: string; yahooSymbol: string }[] = [
+  // All-in-one asset allocation
+  { symbol: "XEQT", yahooSymbol: "XEQT.TO" },
+  { symbol: "VEQT", yahooSymbol: "VEQT.TO" },
+  { symbol: "XGRO", yahooSymbol: "XGRO.TO" },
+  { symbol: "VGRO", yahooSymbol: "VGRO.TO" },
+  { symbol: "XBAL", yahooSymbol: "XBAL.TO" },
+  { symbol: "VBAL", yahooSymbol: "VBAL.TO" },
+  { symbol: "VCNS", yahooSymbol: "VCNS.TO" },
+  // US / broad equity
+  { symbol: "VFV", yahooSymbol: "VFV.TO" },
+  { symbol: "VSP", yahooSymbol: "VSP.TO" },
+  { symbol: "VUN", yahooSymbol: "VUN.TO" },
+  { symbol: "XSP", yahooSymbol: "XSP.TO" },
+  { symbol: "HXS", yahooSymbol: "HXS.TO" },
+  { symbol: "XUU", yahooSymbol: "XUU.TO" },
+  { symbol: "XAW", yahooSymbol: "XAW.TO" },
+  { symbol: "XIC", yahooSymbol: "XIC.TO" },
+  { symbol: "ZSP", yahooSymbol: "ZSP.TO" },
+  { symbol: "ZCN", yahooSymbol: "ZCN.TO" },
+  { symbol: "ZQQ", yahooSymbol: "ZQQ.TO" },
+  { symbol: "QQC", yahooSymbol: "QQC.TO" },
+  { symbol: "XQQ", yahooSymbol: "XQQ.TO" },
+  { symbol: "HXQ", yahooSymbol: "HXQ.TO" },
+  { symbol: "TEC", yahooSymbol: "TEC.TO" },
+  { symbol: "XIT", yahooSymbol: "XIT.TO" },
+  { symbol: "ZEA", yahooSymbol: "ZEA.TO" },
+  { symbol: "ZEM", yahooSymbol: "ZEM.TO" },
+  // Bonds
+  { symbol: "ZAG", yahooSymbol: "ZAG.TO" },
+  { symbol: "XBB", yahooSymbol: "XBB.TO" },
+  { symbol: "VAB", yahooSymbol: "VAB.TO" },
+  { symbol: "VSB", yahooSymbol: "VSB.TO" },
+  { symbol: "XSB", yahooSymbol: "XSB.TO" },
+  { symbol: "ZUAG", yahooSymbol: "ZUAG.TO" },
+  // Cash equivalents
+  { symbol: "CASH", yahooSymbol: "CASH.TO" },
+  { symbol: "PSA", yahooSymbol: "PSA.TO" },
+  // Dividend
+  { symbol: "VDY", yahooSymbol: "VDY.TO" },
+  { symbol: "XEI", yahooSymbol: "XEI.TO" },
+  { symbol: "ZDV", yahooSymbol: "ZDV.TO" },
+  { symbol: "ZLB", yahooSymbol: "ZLB.TO" },
+  { symbol: "VCE", yahooSymbol: "VCE.TO" },
 ]

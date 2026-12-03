@@ -16,7 +16,7 @@ import { XSTOCK_PRODUCTS, AMEX_ETFS } from "./xstocks.js"
 import { fetchTrackedIntel, type TrackedIntel } from "./nitter.js"
 import { fetchTopCryptoSymbols } from "./binance.js"
 import { scanFlow } from "./flow-scan.js"
-import { SP500_STOCKS, EXTRA_STOCKS, EUROPEAN_STOCKS, ETF_UNIVERSE, CRYPTO_UNIVERSE, COMMODITY_UNIVERSE } from "./universe.js"
+import { SP500_STOCKS, EXTRA_STOCKS, EUROPEAN_STOCKS, ETF_UNIVERSE, CRYPTO_UNIVERSE, COMMODITY_UNIVERSE, CANADIAN_ETFS } from "./universe.js"
 
 interface CacheEntry<T> { data: T; timestamp: number }
 const cache = new Map<string, CacheEntry<unknown>>()
@@ -284,6 +284,14 @@ async function fetchETFs(): Promise<ScreenerAsset[]> {
       const fallback = await fetchYahooAssets(yahooSeeds(missing, "etfs"))
       assets = mergeAssets(assets, fallback)
     }
+
+    // TSX-listed Canadian ETFs (XEQT, VFV, ZAG…): not on TradingView's US
+    // scanner, and a bare ticker can resolve to a different US security, so
+    // each is fetched by its .TO symbol.
+    const caAssets = await fetchYahooAssets(
+      CANADIAN_ETFS.map((e) => ({ symbol: e.symbol, yahooSymbol: e.yahooSymbol, category: "etfs" as AssetCategory }))
+    )
+    assets = mergeAssets(assets, caAssets)
 
     assets = withXStockMeta(assets, ETF_XSTOCKS)
     setCache("etfs", assets)
