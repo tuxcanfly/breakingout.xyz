@@ -10,6 +10,7 @@ import { ConvictionStrip } from "./components/ConvictionStrip"
 import { IntelFeed } from "./components/IntelFeed"
 import { FlowStrip } from "./components/FlowStrip"
 import { ThemeClassifier } from "./components/ThemeClassifier"
+import { CommandPalette } from "./components/CommandPalette"
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "./components/ui/sheet"
 import { PRESETS } from "./lib/presets"
 import { useNewSymbols } from "./lib/useNewSymbols"
@@ -26,6 +27,7 @@ import {
   Radio,
   Star,
   Layers,
+  Command,
 } from "lucide-react"
 
 function tightnessScore(a: ScreenerAsset): number {
@@ -224,6 +226,7 @@ function App() {
   })
   const [showStarredOnly, setShowStarredOnly] = useState(() => initialParams.get("starred") === "1")
   const [helpOpen, setHelpOpen] = useState(false)
+  const [paletteOpen, setPaletteOpen] = useState(false)
   const [dense, setDense] = useState(false)
   const [selectedAsset, setSelectedAsset] = useState<ScreenerAsset | null>(null)
   const [showIntel, setShowIntel] = useState(false)
@@ -311,10 +314,16 @@ function App() {
   // Keyboard shortcuts
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault()
+        setPaletteOpen((v) => !v)
+        return
+      }
       const target = e.target as HTMLElement | null
       const typing = !!target && (["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName) || target.isContentEditable)
       if (e.key === "Escape") {
         setHelpOpen(false)
+        setPaletteOpen(false)
         // Esc inside the search box clears it and hands focus back to the page.
         if (typing && target === searchRef.current) {
           setFilter("")
@@ -323,7 +332,7 @@ function App() {
         return
       }
       // Single-key shortcuts must not hijack typing ("?" in a search, etc.).
-      if (typing || e.metaKey || e.ctrlKey || e.altKey) return
+      if (typing || e.metaKey || e.ctrlKey || e.altKey || paletteOpen) return
       if (e.key === "/") {
         e.preventDefault()
         setView("screener")
@@ -354,7 +363,7 @@ function App() {
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
-  }, [loadData])
+  }, [loadData, paletteOpen])
 
   useEffect(() => {
     if (!helpOpen) return
@@ -648,6 +657,7 @@ function App() {
                     Close
                   </span>
                   {[
+                    ["⌘K", "Palette"],
                     ["g / t", "Screener / Themes"],
                     ["i", "Intel"],
                     ["s", "Starred"],
@@ -781,9 +791,25 @@ function App() {
                     setSectorFilter(null)
                     if (view !== "screener") setView("screener")
                   }}
-                  className="pl-8 h-8 text-xs w-64"
+                  className="pl-8 h-8 text-xs w-56"
                 />
               </div>
+
+              {/* Command palette toggle */}
+              <button
+                type="button"
+                onClick={() => setPaletteOpen(true)}
+                className="flex items-center gap-1 px-2 py-1 rounded-lg font-semibold cursor-pointer"
+                style={{
+                  fontSize: "11px",
+                  backgroundColor: "var(--sol-base2)",
+                  color: "var(--sol-base01)",
+                  border: "1px solid var(--sol-base1)",
+                }}
+                title="Command palette (⌘K)"
+              >
+                <Command size={12} /> ⌘K
+              </button>
 
               {/* Intel toggle */}
               <button
@@ -1060,6 +1086,29 @@ function App() {
           </>
         )}
       </main>
+
+      {/* Command Palette (⌘K) */}
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        assets={allAssets}
+        onPickAsset={handlePickAsset}
+        onSelectPreset={(id) => {
+          setPresetFilter(id)
+          setView("screener")
+        }}
+        onSelectTheme={(theme, subtheme) => {
+          clearFilters()
+          if (subtheme) setSubthemeFilter(subtheme)
+          else setThemeFilter(theme)
+          setView("screener")
+        }}
+        onSwitchView={(v) => setView(v)}
+        onToggleIntel={() => setShowIntel((v) => !v)}
+        onToggleStarred={() => setShowStarredOnly((v) => !v)}
+        onToggleDense={() => setDense((v) => !v)}
+        onClearFilters={clearFilters}
+      />
 
       {/* Intel bottom sheet */}
       <Sheet open={showIntel} onOpenChange={setShowIntel}>
