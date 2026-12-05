@@ -999,7 +999,7 @@ function App() {
           <div className="mt-3">
             <SignalScorecard
               category={activeTab === "all" ? undefined : activeTab}
-              assetsBySymbol={assetsBySymbol}
+              assets={allAssets}
               onPickAsset={handlePickAsset}
             />
           </div>

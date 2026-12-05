@@ -99,3 +99,20 @@ const day = (n: number) => new Date(Date.UTC(2026, 0, 1) + n * 86400000).toISOSt
   assert.equal(coil.horizons["1w"].n, 0)
   console.log("✓ glitch prices excluded")
 }
+
+// Open cohort is by age: newest-day entries count, week-old entries without an exit don't.
+{
+  const snaps: Snapshot[] = [0, 1, 20, 21].map((d, i) => ({
+    date: day(d),
+    rows: [
+      { s: "OLD", c: "stocks", p: 10, t: i >= 1 ? ["coil"] : [] },
+      { s: "NEW", c: "stocks", p: 10, t: i === 3 ? ["coil"] : [] },
+    ],
+  }))
+  const coil = computeScorecard(snaps).signals.find((x) => x.tag === "coil")!
+  assert.equal(coil.entries, 2)
+  assert.equal(coil.horizons["1w"].n, 0, "OLD has no exit within tolerance")
+  assert.equal(coil.open.n, 1, "only NEW is open")
+  assert.equal(coil.open.avgReturn, 0)
+  console.log("✓ open cohort by age")
+}

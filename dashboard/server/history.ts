@@ -9,9 +9,11 @@ import path from "path"
 import { fileURLToPath } from "url"
 import type { AssetCategory, DashboardData } from "./types.js"
 
-const HISTORY_DIR = process.env.HISTORY_DIR
-  ? path.resolve(process.env.HISTORY_DIR)
-  : path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../data/history")
+// Resolved lazily: index.ts loads /etc/secrets/.env after this module is imported.
+const historyDir = () =>
+  process.env.HISTORY_DIR
+    ? path.resolve(process.env.HISTORY_DIR)
+    : path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../data/history")
 
 export const SIGNAL_TAGS = [
   "actionable",
@@ -143,12 +145,13 @@ function load(): Map<string, Snapshot> {
   if (snapshots) return snapshots
   snapshots = new Map()
   try {
-    if (!existsSync(HISTORY_DIR)) return snapshots
-    for (const f of readdirSync(HISTORY_DIR)) {
+    const dir = historyDir()
+    if (!existsSync(dir)) return snapshots
+    for (const f of readdirSync(dir)) {
       const m = f.match(/^(\d{4}-\d{2}-\d{2})\.json\.gz$/)
       if (!m) continue
       try {
-        const rows = JSON.parse(gunzipSync(readFileSync(path.join(HISTORY_DIR, f))).toString("utf8")) as SnapshotRow[]
+        const rows = JSON.parse(gunzipSync(readFileSync(path.join(dir, f))).toString("utf8")) as SnapshotRow[]
         if (Array.isArray(rows)) snapshots.set(m[1], { date: m[1], rows })
       } catch {
         // Skip a corrupt day rather than losing the whole history.
@@ -166,8 +169,9 @@ export function recordSnapshot(data: DashboardData): void {
   load().set(snap.date, snap)
   scorecardCache = new Map()
   try {
-    mkdirSync(HISTORY_DIR, { recursive: true })
-    writeFileSync(path.join(HISTORY_DIR, `${snap.date}.json.gz`), gzipSync(JSON.stringify(snap.rows)))
+    const dir = historyDir()
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(path.join(dir, `${snap.date}.json.gz`), gzipSync(JSON.stringify(snap.rows)))
   } catch {
     // Ephemeral FS — history is best-effort.
   }
@@ -242,10 +246,10 @@ export function computeScorecard(input: Snapshot[], category?: AssetCategory): S
   }
 
   interface Acc { rets: number[]; excess: number[] }
-  const acc = new Map<string, { entries: number; h: Record<string, Acc>; open: Acc }>()
+  const acc = new Map<string, { entries: number; h: Record<string, Acc>; open: Acc & { n: number } }>()
   const recent: SignalEntry[] = []
   for (const tag of SIGNAL_TAGS) {
-    acc.set(tag, { entries: 0, h: Object.fromEntries(HORIZONS.map((h) => [h.key, { rets: [], excess: [] }])), open: { rets: [], excess: [] } })
+    acc.set(tag, { entries: 0, h: Object.fromEntries(HORIZONS.map((h) => [h.key, { rets: [], excess: [] }])), open: { n: 0, rets: [], excess: [] } })
   }
 
   for (let i = 1; i < snaps.length; i++) {
@@ -266,7 +270,6 @@ export function computeScorecard(input: Snapshot[], category?: AssetCategory): S
       for (const tag of fresh) {
         const a = acc.get(tag)!
         a.entries++
-        let matured = false
         for (const h of HORIZONS) {
           const j = exitIndex(i, h.days)
           if (j === null) continue
@@ -276,11 +279,15 @@ export function computeScorecard(input: Snapshot[], category?: AssetCategory): S
           const b = baseline(row.c, i, j)
           a.h[h.key].rets.push(ret)
           if (b !== null) a.h[h.key].excess.push(ret - b)
-          if (h === HORIZONS[0]) matured = true
         }
-        if (!matured && toDate !== null) {
-          a.open.rets.push(toDate)
-          if (excessToDate !== null) a.open.excess.push(excessToDate)
+        // Open = younger than the shortest horizon, by age rather than by
+        // whether an exit price happened to be found.
+        if (dayNums[last] - dayNums[i] < HORIZONS[0].days) {
+          a.open.n++
+          const r = i === last ? 0 : toDate
+          const e = i === last ? 0 : excessToDate
+          if (r !== null) a.open.rets.push(r)
+          if (e !== null) a.open.excess.push(e)
         }
         recent.push({
           tag,
@@ -315,7 +322,7 @@ export function computeScorecard(input: Snapshot[], category?: AssetCategory): S
       tag,
       entries: a.entries,
       horizons,
-      open: { n: a.open.rets.length, avgReturn: pct(mean(a.open.rets)), avgExcess: pct(mean(a.open.excess)) },
+      open: { n: a.open.n, avgReturn: pct(mean(a.open.rets)), avgExcess: pct(mean(a.open.excess)) },
     }
   })
 

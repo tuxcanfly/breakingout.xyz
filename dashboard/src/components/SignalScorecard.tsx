@@ -6,7 +6,7 @@ import { PRESETS } from "../lib/presets"
 
 interface Props {
   category?: AssetCategory
-  assetsBySymbol: Map<string, ScreenerAsset>
+  assets: ScreenerAsset[]
   onPickAsset: (asset: ScreenerAsset) => void
 }
 
@@ -28,7 +28,7 @@ const tone = (v: number | null | undefined) =>
 const rateTone = (v: number | null | undefined) =>
   v === null || v === undefined ? "var(--sol-base1)" : v >= 55 ? "var(--sol-green)" : v <= 45 ? "var(--sol-red)" : "var(--sol-base01)"
 
-export function SignalScorecard({ category, assetsBySymbol, onPickAsset }: Props) {
+export function SignalScorecard({ category, assets, onPickAsset }: Props) {
   const [data, setData] = useState<Scorecard | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loadedKey, setLoadedKey] = useState<string | null>(null)
@@ -60,6 +60,8 @@ export function SignalScorecard({ category, assetsBySymbol, onPickAsset }: Props
       .filter((s) => s.entries > 0)
       .sort((a, b) => key(b) - key(a) || b.entries - a.entries)
   }, [data, horizon])
+
+  const assetsByKey = useMemo(() => new Map(assets.map((a) => [`${a.category}:${a.symbol.toUpperCase()}`, a])), [assets])
 
   const recent = useMemo(
     () => (data?.recent ?? []).filter((e) => !selectedTag || e.tag === selectedTag).slice(0, 60),
@@ -209,7 +211,7 @@ export function SignalScorecard({ category, assetsBySymbol, onPickAsset }: Props
         ) : (
           <div className="grid gap-x-4 px-3 py-2" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))" }}>
             {recent.map((e) => {
-              const asset = assetsBySymbol.get(e.symbol.toUpperCase())
+              const asset = assetsByKey.get(`${e.category}:${e.symbol.toUpperCase()}`)
               return (
                 <div
                   key={`${e.tag}:${e.category}:${e.symbol}:${e.date}`}
