@@ -34,6 +34,17 @@ Optional environment variables: `DEEPSEEK_API_KEY` (AI insight), `FINNHUB_API_KE
 subscription-only, so it is hidden unless set), `SEC_USER_AGENT`,
 `NITTER_INSTANCES`, `DISABLE_REFRESH=1` to stop the 15-minute server refresh.
 
+## Signal scorecard
+
+After every refresh the server saves a compact daily snapshot (price, scores and
+signal tags per asset) to `data/history/YYYY-MM-DD.json.gz`, one file per New York
+trading date. The **Scorecard** view (`c`, or `/api/scorecard?category=stocks`)
+treats the first day a name gains a tag as an entry and reports forward 1W / 1M /
+3M returns, hit rate, and excess over the median same-category return. History
+cannot be backfilled, so results fill in as snapshots accumulate. Set
+`HISTORY_DIR` to a persistent disk in production; otherwise history resets on
+each deploy. Run `npx tsx scripts/test-scorecard.ts` to check the scoring logic.
+
 ## Local dev
 
 ```bash

@@ -10,6 +10,7 @@ import { ConvictionStrip } from "./components/ConvictionStrip"
 import { IntelFeed } from "./components/IntelFeed"
 import { FlowStrip } from "./components/FlowStrip"
 import { ThemeClassifier } from "./components/ThemeClassifier"
+import { SignalScorecard } from "./components/SignalScorecard"
 import { CommandPalette } from "./components/CommandPalette"
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "./components/ui/sheet"
 import { PRESETS } from "./lib/presets"
@@ -28,6 +29,7 @@ import {
   Star,
   Layers,
   Command,
+  Target,
 } from "lucide-react"
 
 function tightnessScore(a: ScreenerAsset): number {
@@ -40,7 +42,7 @@ function tightnessScore(a: ScreenerAsset): number {
 }
 
 type TabId = AssetCategory | "all"
-type ViewId = "screener" | "themes"
+type ViewId = "screener" | "themes" | "scorecard"
 
 const initialParams = new URLSearchParams(window.location.search)
 const initialCachedDashboard = loadCachedDashboard()
@@ -209,7 +211,10 @@ function App() {
   const [data, setData] = useState<DashboardData | null>(initialCachedDashboard)
   const [loading, setLoading] = useState(!initialCachedDashboard)
   const [error, setError] = useState<string | null>(null)
-  const [view, setView] = useState<ViewId>(() => (initialParams.get("view") === "themes" ? "themes" : "screener"))
+  const [view, setView] = useState<ViewId>(() => {
+    const v = initialParams.get("view")
+    return v === "themes" || v === "scorecard" ? v : "screener"
+  })
   const [activeTab, setActiveTab] = useState<TabId>(() => {
     const t = initialParams.get("tab")
     return tabs.some((x) => x.id === t) ? (t as TabId) : "all"
@@ -343,6 +348,8 @@ function App() {
         setView("screener")
       } else if (e.key === "t") {
         setView((v) => (v === "themes" ? "screener" : "themes"))
+      } else if (e.key === "c") {
+        setView((v) => (v === "scorecard" ? "screener" : "scorecard"))
       } else if (e.key === "i") {
         setShowIntel((v) => !v)
       } else if (e.key === "s") {
@@ -658,7 +665,7 @@ function App() {
                   </span>
                   {[
                     ["⌘K", "Palette"],
-                    ["g / t", "Screener / Themes"],
+                    ["g / t / c", "Screener / Themes / Scorecard"],
                     ["i", "Intel"],
                     ["s", "Starred"],
                     ["r", "Refresh"],
@@ -770,6 +777,19 @@ function App() {
                   title="Dynamic Themes & Sub-themes Classifier (t)"
                 >
                   <Layers size={12} /> Themes
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setView("scorecard")}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md font-semibold cursor-pointer transition-colors"
+                  style={{
+                    fontSize: "11px",
+                    backgroundColor: view === "scorecard" ? "var(--sol-base3)" : "transparent",
+                    color: view === "scorecard" ? "var(--sol-blue)" : "var(--sol-base01)",
+                  }}
+                  title="Signal scorecard: forward returns after each tag fires (c)"
+                >
+                  <Target size={12} /> Scorecard
                 </button>
               </div>
             </div>
@@ -975,7 +995,15 @@ function App() {
       <main className="mx-auto px-3 py-3" style={{ maxWidth: "1440px" }}>
         <MarketBar market={data.market} activeCategory={activeTab} />
 
-        {view === "themes" ? (
+        {view === "scorecard" ? (
+          <div className="mt-3">
+            <SignalScorecard
+              category={activeTab === "all" ? undefined : activeTab}
+              assetsBySymbol={assetsBySymbol}
+              onPickAsset={handlePickAsset}
+            />
+          </div>
+        ) : view === "themes" ? (
           <div className="mt-3">
             <ThemeClassifier
               assets={activeAssets}
