@@ -1,0 +1,339 @@
+// Daily snapshot history + forward-return scorecard for the screener's signal
+// tags. One gzipped snapshot per New York trading date (overwritten by every
+// refresh that day, so the last write approximates the close). Like the warm
+// cache, persistence is best-effort: point HISTORY_DIR at a persistent disk in
+// production or history resets on every deploy.
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "fs"
+import { gunzipSync, gzipSync } from "zlib"
+import path from "path"
+import { fileURLToPath } from "url"
+import type { AssetCategory, DashboardData } from "./types.js"
+
+// Resolved lazily: index.ts loads /etc/secrets/.env after this module is imported.
+const historyDir = () =>
+  process.env.HISTORY_DIR
+    ? path.resolve(process.env.HISTORY_DIR)
+    : path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../data/history")
+
+export const SIGNAL_TAGS = [
+  "actionable",
+  "coil",
+  "loaded-spring",
+  "quiet-coil",
+  "accelerating",
+  "momentum-leader",
+  "breakout",
+  "regime-aligned",
+  "tight-base",
+  "reversal-watch",
+  "unusual-options",
+  "intel-consensus",
+  "trending",
+  "rsi-oversold",
+  "rsi-overbought",
+  "extended-up",
+  "extended-down",
+] as const
+
+const SIGNAL_SET = new Set<string>(SIGNAL_TAGS)
+
+export const HORIZONS = [
+  { key: "1w", label: "1W", days: 7 },
+  { key: "1m", label: "1M", days: 30 },
+  { key: "3m", label: "3M", days: 91 },
+] as const
+
+export type HorizonKey = (typeof HORIZONS)[number]["key"]
+
+// Compact row: symbol, category, price, conviction, setup, signal tags.
+export interface SnapshotRow {
+  s: string
+  c: AssetCategory
+  p: number
+  cv?: number
+  su?: number
+  t: string[]
+}
+
+export interface Snapshot {
+  date: string
+  rows: SnapshotRow[]
+}
+
+export interface HorizonStats {
+  n: number
+  avgReturn: number | null
+  medianReturn: number | null
+  hitRate: number | null
+  beatRate: number | null
+  avgExcess: number | null
+}
+
+export interface SignalStats {
+  tag: string
+  entries: number
+  horizons: Record<HorizonKey, HorizonStats>
+  open: { n: number; avgReturn: number | null; avgExcess: number | null }
+}
+
+export interface SignalEntry {
+  tag: string
+  symbol: string
+  category: AssetCategory
+  date: string
+  entryPrice: number
+  lastPrice: number | null
+  returnToDate: number | null
+  excessToDate: number | null
+}
+
+export interface Scorecard {
+  days: number
+  firstDate: string | null
+  lastDate: string | null
+  horizons: { key: HorizonKey; label: string; days: number }[]
+  signals: SignalStats[]
+  recent: SignalEntry[]
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000
+// Snapshots further apart than this aren't "consecutive" (server was down),
+// so a tag appearing across the gap isn't counted as a fresh entry.
+const MAX_ENTRY_GAP_DAYS = 4
+// How late an exit snapshot may be relative to the target horizon.
+const EXIT_TOLERANCE_DAYS = 7
+// Price ratios beyond this are feed glitches or symbol reuse, not returns.
+const MAX_PRICE_RATIO = 15
+
+const ratioReturn = (exit: number, entry: number): number | null => {
+  const r = exit / entry
+  return Number.isFinite(r) && r <= MAX_PRICE_RATIO && r >= 1 / MAX_PRICE_RATIO ? r - 1 : null
+}
+
+const nyDate = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" })
+
+export function tradingDateKey(iso: string): string {
+  return nyDate.format(new Date(iso))
+}
+
+const dayNum = (date: string) => Date.parse(`${date}T00:00:00Z`) / DAY_MS
+
+export function toSnapshot(data: DashboardData): Snapshot | null {
+  if (!Date.parse(data.lastUpdated) || Date.parse(data.lastUpdated) < 1e12) return null
+  const rows: SnapshotRow[] = []
+  for (const a of [...data.stocks, ...data.crypto, ...data.etfs, ...data.commodities]) {
+    if (a.price === undefined || !Number.isFinite(a.price) || a.price <= 0) continue
+    rows.push({
+      s: a.symbol,
+      c: a.category,
+      p: +a.price.toPrecision(8),
+      cv: a.conviction,
+      su: a.setupScore,
+      t: (a.tags ?? []).filter((t) => SIGNAL_SET.has(t)),
+    })
+  }
+  if (rows.length === 0) return null
+  return { date: tradingDateKey(data.lastUpdated), rows }
+}
+
+// ── Store ──────────────────────────────────────────────────────────────────
+
+let snapshots: Map<string, Snapshot> | null = null
+let scorecardCache = new Map<string, Scorecard>()
+
+function load(): Map<string, Snapshot> {
+  if (snapshots) return snapshots
+  snapshots = new Map()
+  try {
+    const dir = historyDir()
+    if (!existsSync(dir)) return snapshots
+    for (const f of readdirSync(dir)) {
+      const m = f.match(/^(\d{4}-\d{2}-\d{2})\.json\.gz$/)
+      if (!m) continue
+      try {
+        const rows = JSON.parse(gunzipSync(readFileSync(path.join(dir, f))).toString("utf8")) as SnapshotRow[]
+        if (Array.isArray(rows)) snapshots.set(m[1], { date: m[1], rows })
+      } catch {
+        // Skip a corrupt day rather than losing the whole history.
+      }
+    }
+  } catch {
+    // Unreadable dir — start empty.
+  }
+  return snapshots
+}
+
+export function recordSnapshot(data: DashboardData): void {
+  const snap = toSnapshot(data)
+  if (!snap) return
+  load().set(snap.date, snap)
+  scorecardCache = new Map()
+  try {
+    const dir = historyDir()
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(path.join(dir, `${snap.date}.json.gz`), gzipSync(JSON.stringify(snap.rows)))
+  } catch {
+    // Ephemeral FS — history is best-effort.
+  }
+}
+
+export function historyDays(): number {
+  return load().size
+}
+
+export function getScorecard(category?: AssetCategory): Scorecard {
+  const key = category ?? "all"
+  let sc = scorecardCache.get(key)
+  if (!sc) {
+    sc = computeScorecard([...load().values()], category)
+    scorecardCache.set(key, sc)
+  }
+  return sc
+}
+
+// ── Scorecard ──────────────────────────────────────────────────────────────
+
+const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null)
+
+function median(xs: number[]): number | null {
+  if (!xs.length) return null
+  const s = [...xs].sort((a, b) => a - b)
+  const mid = s.length >> 1
+  return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2
+}
+
+const pct = (x: number | null) => (x === null ? null : +(x * 100).toFixed(2))
+const rate = (hits: number, n: number) => (n ? Math.round((hits / n) * 100) : null)
+
+/**
+ * A signal "entry" is the first snapshot where a symbol carries a tag it did
+ * not carry in the previous (consecutive) snapshot. Each entry is scored by
+ * its forward return over each horizon and by its excess over the median
+ * same-category return across the same window, so a rising tide doesn't make
+ * every signal look good.
+ */
+export function computeScorecard(input: Snapshot[], category?: AssetCategory): Scorecard {
+  const snaps = [...input]
+    .map((s) => ({ ...s, rows: category ? s.rows.filter((r) => r.c === category) : s.rows }))
+    .sort((a, b) => a.date.localeCompare(b.date))
+  const bySymbol = snaps.map((s) => new Map(s.rows.map((r) => [`${r.c}:${r.s}`, r])))
+  const dayNums = snaps.map((s) => dayNum(s.date))
+  const last = snaps.length - 1
+
+  // First snapshot index on/after `target` days, within tolerance.
+  const exitIndex = (fromIdx: number, days: number): number | null => {
+    const target = dayNums[fromIdx] + days
+    for (let j = fromIdx + 1; j < snaps.length; j++) {
+      if (dayNums[j] >= target) return dayNums[j] - target <= EXIT_TOLERANCE_DAYS ? j : null
+    }
+    return null
+  }
+
+  const baselineCache = new Map<string, number | null>()
+  const baseline = (cat: AssetCategory, i: number, j: number): number | null => {
+    const k = `${cat}|${i}|${j}`
+    if (baselineCache.has(k)) return baselineCache.get(k)!
+    const rets: number[] = []
+    for (const r of snaps[i].rows) {
+      if (r.c !== cat) continue
+      const exit = bySymbol[j].get(`${r.c}:${r.s}`)
+      const ret = exit ? ratioReturn(exit.p, r.p) : null
+      if (ret !== null) rets.push(ret)
+    }
+    const m = median(rets)
+    baselineCache.set(k, m)
+    return m
+  }
+
+  interface Acc { rets: number[]; excess: number[] }
+  const acc = new Map<string, { entries: number; h: Record<string, Acc>; open: Acc & { n: number } }>()
+  const recent: SignalEntry[] = []
+  for (const tag of SIGNAL_TAGS) {
+    acc.set(tag, { entries: 0, h: Object.fromEntries(HORIZONS.map((h) => [h.key, { rets: [], excess: [] }])), open: { n: 0, rets: [], excess: [] } })
+  }
+
+  for (let i = 1; i < snaps.length; i++) {
+    if (dayNums[i] - dayNums[i - 1] > MAX_ENTRY_GAP_DAYS) continue
+    for (const row of snaps[i].rows) {
+      if (!row.t.length) continue
+      const id = `${row.c}:${row.s}`
+      const prev = bySymbol[i - 1].get(id)
+      if (!prev) continue
+      const fresh = row.t.filter((t) => !prev.t.includes(t))
+      if (!fresh.length) continue
+
+      const latest = i < last ? bySymbol[last].get(id) : undefined
+      const toDate = latest ? ratioReturn(latest.p, row.p) : null
+      const base = latest ? baseline(row.c, i, last) : null
+      const excessToDate = toDate !== null && base !== null ? toDate - base : null
+
+      for (const tag of fresh) {
+        const a = acc.get(tag)!
+        a.entries++
+        for (const h of HORIZONS) {
+          const j = exitIndex(i, h.days)
+          if (j === null) continue
+          const exit = bySymbol[j].get(id)
+          const ret = exit ? ratioReturn(exit.p, row.p) : null
+          if (ret === null) continue
+          const b = baseline(row.c, i, j)
+          a.h[h.key].rets.push(ret)
+          if (b !== null) a.h[h.key].excess.push(ret - b)
+        }
+        // Open = younger than the shortest horizon, by age rather than by
+        // whether an exit price happened to be found.
+        if (dayNums[last] - dayNums[i] < HORIZONS[0].days) {
+          a.open.n++
+          const r = i === last ? 0 : toDate
+          const e = i === last ? 0 : excessToDate
+          if (r !== null) a.open.rets.push(r)
+          if (e !== null) a.open.excess.push(e)
+        }
+        recent.push({
+          tag,
+          symbol: row.s,
+          category: row.c,
+          date: snaps[i].date,
+          entryPrice: row.p,
+          lastPrice: latest?.p ?? (i === last ? row.p : null),
+          returnToDate: pct(toDate),
+          excessToDate: pct(excessToDate),
+        })
+      }
+    }
+  }
+
+  const signals: SignalStats[] = SIGNAL_TAGS.map((tag) => {
+    const a = acc.get(tag)!
+    const horizons = Object.fromEntries(
+      HORIZONS.map((h) => {
+        const { rets, excess } = a.h[h.key]
+        return [h.key, {
+          n: rets.length,
+          avgReturn: pct(mean(rets)),
+          medianReturn: pct(median(rets)),
+          hitRate: rate(rets.filter((r) => r > 0).length, rets.length),
+          beatRate: rate(excess.filter((e) => e > 0).length, excess.length),
+          avgExcess: pct(mean(excess)),
+        }]
+      }),
+    ) as Record<HorizonKey, HorizonStats>
+    return {
+      tag,
+      entries: a.entries,
+      horizons,
+      open: { n: a.open.n, avgReturn: pct(mean(a.open.rets)), avgExcess: pct(mean(a.open.excess)) },
+    }
+  })
+
+  recent.sort((a, b) => b.date.localeCompare(a.date) || a.tag.localeCompare(b.tag) || a.symbol.localeCompare(b.symbol))
+
+  return {
+    days: snaps.length,
+    firstDate: snaps[0]?.date ?? null,
+    lastDate: snaps[last]?.date ?? null,
+    horizons: HORIZONS.map((h) => ({ ...h })),
+    signals,
+    recent: recent.slice(0, 200),
+  }
+}

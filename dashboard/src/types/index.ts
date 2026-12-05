@@ -204,3 +204,41 @@ export interface NitterResult {
   count: number
   tweets: NitterTweet[]
 }
+
+export type ScorecardHorizonKey = "1w" | "1m" | "3m"
+
+export interface ScorecardHorizonStats {
+  n: number
+  avgReturn: number | null
+  medianReturn: number | null
+  hitRate: number | null
+  beatRate: number | null
+  avgExcess: number | null
+}
+
+export interface ScorecardSignal {
+  tag: string
+  entries: number
+  horizons: Record<ScorecardHorizonKey, ScorecardHorizonStats>
+  open: { n: number; avgReturn: number | null; avgExcess: number | null }
+}
+
+export interface ScorecardEntry {
+  tag: string
+  symbol: string
+  category: AssetCategory
+  date: string
+  entryPrice: number
+  lastPrice: number | null
+  returnToDate: number | null
+  excessToDate: number | null
+}
+
+export interface Scorecard {
+  days: number
+  firstDate: string | null
+  lastDate: string | null
+  horizons: { key: ScorecardHorizonKey; label: string; days: number }[]
+  signals: ScorecardSignal[]
+  recent: ScorecardEntry[]
+}

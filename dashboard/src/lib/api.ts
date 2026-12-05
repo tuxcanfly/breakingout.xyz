@@ -1,4 +1,4 @@
-import type { CatalystReport, DashboardData, MarketRegime, NitterResult, OptionsFlow, ScreenerAsset } from "../types"
+import type { AssetCategory, CatalystReport, DashboardData, MarketRegime, NitterResult, OptionsFlow, Scorecard, ScreenerAsset } from "../types"
 
 const BASE_URL = "/api"
 const SNAPSHOT_STORAGE_KEY = "breakingout_dashboard_snapshot_v1"
@@ -110,4 +110,11 @@ export async function fetchInsight(asset: ScreenerAsset): Promise<{ insight: str
     if (!res.ok) throw new Error("Failed to fetch insight")
     return res.json()
   })
+}
+
+export async function fetchScorecard(category?: AssetCategory): Promise<Scorecard> {
+  const qs = category ? `?category=${encodeURIComponent(category)}` : ""
+  const res = await fetch(`${BASE_URL}/scorecard${qs}`)
+  if (!res.ok) throw new Error("Failed to fetch scorecard")
+  return res.json()
 }

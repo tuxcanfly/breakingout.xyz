@@ -11,6 +11,7 @@ import {
   LayoutList,
   X,
   CornerDownLeft,
+  Target,
 } from "lucide-react"
 
 export interface CommandItem {
@@ -31,7 +32,7 @@ interface Props {
   onPickAsset: (asset: ScreenerAsset) => void
   onSelectPreset: (id: string) => void
   onSelectTheme: (theme: string, subtheme?: string) => void
-  onSwitchView: (view: "screener" | "themes") => void
+  onSwitchView: (view: "screener" | "themes" | "scorecard") => void
   onToggleIntel: () => void
   onToggleStarred: () => void
   onToggleDense: () => void
@@ -102,6 +103,15 @@ export function CommandPalette({
         badge: "t",
         icon: <Layers size={13} />,
         run: () => onSwitchView("themes"),
+      },
+      {
+        id: "act-scorecard",
+        group: "Actions",
+        label: "Go to Signal Scorecard",
+        sub: "Forward returns after each signal tag fires",
+        badge: "c",
+        icon: <Target size={13} />,
+        run: () => onSwitchView("scorecard"),
       },
       {
         id: "act-intel",

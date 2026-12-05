@@ -11,7 +11,8 @@ import { fetchTweetsForSymbol } from "./feeds/nitter.js"
 import { generateInsight } from "./feeds/insights.js"
 import { fetchFlow } from "./feeds/options.js"
 import { buildCatalystReport } from "./feeds/catalysts.js"
-import type { DashboardData, ScreenerAsset } from "./types.js"
+import { getScorecard, historyDays, recordSnapshot } from "./history.js"
+import type { AssetCategory, DashboardData, ScreenerAsset } from "./types.js"
 
 if (existsSync("/etc/secrets/.env")) {
   dotenvConfig({ path: "/etc/secrets/.env" })
@@ -130,6 +131,7 @@ async function refreshData() {
     const data = await fetchAllAssets()
     dashboardData = { ...mergeKeepingLastGood(dashboardData, data), lastUpdated: new Date().toISOString() }
     saveWarmSnapshot(dashboardData)
+    recordSnapshot(dashboardData)
     invalidateCache()
     const elapsed = ((Date.now() - start) / 1000).toFixed(1)
     console.log(
@@ -228,6 +230,17 @@ app.get("/api/flow", async (req, res) => {
   }
 })
 
+const SCORECARD_CATEGORIES = new Set<AssetCategory>(["stocks", "crypto", "etfs", "commodities"])
+
+app.get("/api/scorecard", (req, res) => {
+  const category = String(req.query.category || "")
+  if (category && !SCORECARD_CATEGORIES.has(category as AssetCategory)) {
+    return res.status(400).json({ error: "Invalid category" })
+  }
+  res.setHeader("Cache-Control", "no-cache")
+  res.json(getScorecard((category || undefined) as AssetCategory | undefined))
+})
+
 app.get("/api/health", (_req, res) => {
   const staleMs = Date.now() - new Date(dashboardData.lastUpdated).getTime()
   const healthy = dashboardData.stocks.length > 100 && staleMs < 60 * 60 * 1000
@@ -237,6 +250,7 @@ app.get("/api/health", (_req, res) => {
     flow: dashboardData.flow?.length ?? 0,
     lastUpdated: dashboardData.lastUpdated,
     refreshing: isRefreshing,
+    historyDays: historyDays(),
   })
 })
 
