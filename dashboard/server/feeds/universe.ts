@@ -134,6 +134,7 @@ export const ETF_UNIVERSE = [
   "GAMR","MSOS","MJ","YOLO",
   "QTUM","DRIV","KARS","COPX","BITQ","BLOK","SKYU","PSI","XSD","SBIO",
   "PBE","SPHQ","MOAT","IVV",
+  "URNM","PAVE","ZAP",
   // Leveraged / Inverse
   "TQQQ","SQQQ","SPXL","SPXS","QLD","SSO","UPRO","SH","SDS","PSQ",
   "TECL","LABU","LABD","FAS","FAZ","SOXL","SOXS",

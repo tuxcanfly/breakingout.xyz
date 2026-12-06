@@ -1,5 +1,5 @@
 // Auto-generated from S&P 500 GICS data + ETF/extra stock classifications
-// Total entries: 1186
+// Total entries: 1189
 export const SECTOR_MAP: Record<string, { sector: string; subsector: string }> = {
   "A": { sector: "Health Care", subsector: "Life Sciences Tools & Services" },
   "AAOI": { sector: "Information Technology", subsector: "Optical Components" },
@@ -932,6 +932,9 @@ export const SECTOR_MAP: Record<string, { sector: string; subsector: string }> =
   "BITS": { sector: "Digital Assets", subsector: "Blockchain ETF" },
   "DAPP": { sector: "Digital Assets", subsector: "Blockchain ETF" },
   "KOMP": { sector: "Broad Market", subsector: "Thematic ETF" },
+  "URNM": { sector: "Energy", subsector: "Uranium ETF" },
+  "PAVE": { sector: "Industrials", subsector: "Infrastructure ETF" },
+  "ZAP": { sector: "Industrials", subsector: "Electrification ETF" },
   // Quantum / thematic / factor ETFs
   "QTUM": { sector: "Information Technology", subsector: "Quantum Computing ETF" },
   "DRIV": { sector: "Industrials", subsector: "EV & Mobility ETF" },
