@@ -40,7 +40,7 @@ export function FlowPanels({ symbol, category, initialFlow = null, initialCataly
         if (cancelled) return
         setFlow(r.flow)
         setCatalyst(r.catalyst)
-        setReason(r.reason ?? null)
+        setReason(null)
       })
       .catch(() => { if (!cancelled) setReason("Options lookup failed.") })
       .finally(() => { if (!cancelled) setLoading(false) })
@@ -57,12 +57,13 @@ export function FlowPanels({ symbol, category, initialFlow = null, initialCataly
   }
 
   if (!flow) {
+    if (!reason) return null
     return (
       <div
         className="rounded-lg border px-3 py-2"
         style={{ borderColor: "var(--sol-base2)", backgroundColor: "var(--sol-base2)", fontSize: "11px", color: "var(--sol-base01)" }}
       >
-        {reason ?? "No listed options chain for this symbol."}
+        {reason}
       </div>
     )
   }
