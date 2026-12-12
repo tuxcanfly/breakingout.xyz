@@ -142,7 +142,13 @@ export function toSnapshot(data: DashboardData): Snapshot | null {
 // ── Store ──────────────────────────────────────────────────────────────────
 
 let snapshots: Map<string, Snapshot> | null = null
-let scorecardCache = new Map<string, Scorecard>()
+const categoryMedians = new Map<string, number | null>()
+const scorecardCache = new Map<string, Scorecard>()
+// Bound user-defined filters independently of the four category views.
+const filtered = new Map<string, Scorecard>()
+const MAX_FILTERS = 8
+const MAX_FILTER_ENTRIES = 10_000
+let retainedEntries = 0
 
 function load(): Map<string, Snapshot> {
   if (snapshots) return snapshots
@@ -150,12 +156,21 @@ function load(): Map<string, Snapshot> {
   try {
     const dir = historyDir()
     if (!existsSync(dir)) return snapshots
+    // Tags repeat across assets and dates. Loaded snapshots are read-only.
+    const tagSets = new Map<string, string[]>()
     for (const f of readdirSync(dir)) {
       const m = f.match(/^(\d{4}-\d{2}-\d{2})\.json\.gz$/)
       if (!m) continue
       try {
         const rows = JSON.parse(gunzipSync(readFileSync(path.join(dir, f))).toString("utf8")) as SnapshotRow[]
-        if (Array.isArray(rows)) snapshots.set(m[1], { date: m[1], rows })
+        if (!Array.isArray(rows)) continue
+        for (const row of rows) {
+          const key = row.t.join(",")
+          const tags = tagSets.get(key)
+          if (tags) row.t = tags
+          else tagSets.set(key, row.t)
+        }
+        snapshots.set(m[1], { date: m[1], rows })
       } catch {
         // Skip a corrupt day rather than losing the whole history.
       }
@@ -170,7 +185,10 @@ export function recordSnapshot(data: DashboardData): void {
   const snap = toSnapshot(data)
   if (!snap) return
   load().set(snap.date, snap)
-  scorecardCache = new Map()
+  categoryMedians.clear()
+  scorecardCache.clear()
+  filtered.clear()
+  retainedEntries = 0
   try {
     const dir = historyDir()
     mkdirSync(dir, { recursive: true })
@@ -185,11 +203,29 @@ export function historyDays(): number {
 }
 
 export function getScorecard(category?: AssetCategory, assetIds?: ReadonlySet<string>): Scorecard {
-  if (assetIds) return computeScorecard([...load().values()], category, assetIds)
+  if (assetIds) {
+    const key = JSON.stringify([category, [...assetIds].sort()])
+    const cached = filtered.get(key)
+    if (cached) {
+      filtered.delete(key)
+      filtered.set(key, cached)
+      return cached
+    }
+    const result = computeScorecard([...load().values()], category, assetIds, categoryMedians)
+    if (result.recent.length > MAX_FILTER_ENTRIES) return result
+    while (filtered.size >= MAX_FILTERS || retainedEntries + result.recent.length > MAX_FILTER_ENTRIES) {
+      const [oldest, evicted] = filtered.entries().next().value!
+      retainedEntries -= evicted.recent.length
+      filtered.delete(oldest)
+    }
+    retainedEntries += result.recent.length
+    filtered.set(key, result)
+    return result
+  }
   const key = category ?? "all"
   let sc = scorecardCache.get(key)
   if (!sc) {
-    sc = computeScorecard([...load().values()], category)
+    sc = computeScorecard([...load().values()], category, undefined, categoryMedians)
     scorecardCache.set(key, sc)
   }
   return sc
@@ -216,11 +252,25 @@ const rate = (hits: number, n: number) => (n ? Math.round((hits / n) * 100) : nu
  * same-category return across the same window, so a rising tide doesn't make
  * every signal look good.
  */
-export function computeScorecard(input: Snapshot[], category?: AssetCategory, assetIds?: ReadonlySet<string>): Scorecard {
+export function computeScorecard(
+  input: Snapshot[], category?: AssetCategory, assetIds?: ReadonlySet<string>,
+  baselineCache = new Map<string, number | null>(),
+): Scorecard {
   const snaps = [...input]
     .map((s) => ({ ...s, rows: category ? s.rows.filter((r) => r.c === category) : s.rows }))
     .sort((a, b) => a.date.localeCompare(b.date))
-  const bySymbol = snaps.map((s) => new Map(s.rows.map((r) => [`${r.c}:${r.s}`, r])))
+  // Build only the category indexes used by this query. Symbol strings are
+  // already available on the rows, so no per-lookup composite keys are needed.
+  const indexes = snaps.map(() => new Map<AssetCategory, Map<string, SnapshotRow>>())
+  function lookup(day: number, row: SnapshotRow) {
+    let index = indexes[day].get(row.c)
+    if (!index) {
+      index = new Map()
+      for (const r of snaps[day].rows) if (r.c === row.c) index.set(r.s, r)
+      indexes[day].set(row.c, index)
+    }
+    return index.get(row.s)
+  }
   const dayNums = snaps.map((s) => dayNum(s.date))
   const last = snaps.length - 1
 
@@ -233,14 +283,13 @@ export function computeScorecard(input: Snapshot[], category?: AssetCategory, as
     return null
   }
 
-  const baselineCache = new Map<string, number | null>()
   const baseline = (cat: AssetCategory, i: number, j: number): number | null => {
     const k = `${cat}|${i}|${j}`
     if (baselineCache.has(k)) return baselineCache.get(k)!
     const rets: number[] = []
     for (const r of snaps[i].rows) {
       if (r.c !== cat) continue
-      const exit = bySymbol[j].get(`${r.c}:${r.s}`)
+      const exit = lookup(j, r)
       const ret = exit ? ratioReturn(exit.p, r.p) : null
       if (ret !== null) rets.push(ret)
     }
@@ -260,17 +309,18 @@ export function computeScorecard(input: Snapshot[], category?: AssetCategory, as
 
   for (let i = 1; i < snaps.length; i++) {
     if (dayNums[i] - dayNums[i - 1] > MAX_ENTRY_GAP_DAYS) continue
+    const exits = HORIZONS.map(h => ({ ...h, j: exitIndex(i, h.days) }))
+    const age = dayNums[last] - dayNums[i]
     for (const row of snaps[i].rows) {
       if (!row.t.length) continue
-      const id = `${row.c}:${row.s}`
       // Restrict entries only, keeping the full category for the median benchmark.
-      if (assetIds && !assetIds.has(id)) continue
-      const prev = bySymbol[i - 1].get(id)
+      if (assetIds && !assetIds.has(`${row.c}:${row.s}`)) continue
+      const prev = lookup(i - 1, row)
       if (!prev) continue
       const fresh = row.t.filter((t) => !prev.t.includes(t))
       if (!fresh.length) continue
 
-      const latest = i < last ? bySymbol[last].get(id) : undefined
+      const latest = i < last ? lookup(last, row) : undefined
       const toDate = latest ? ratioReturn(latest.p, row.p) : null
       const base = latest ? baseline(row.c, i, last) : null
       const excessToDate = toDate !== null && base !== null ? toDate - base : null
@@ -278,9 +328,8 @@ export function computeScorecard(input: Snapshot[], category?: AssetCategory, as
       for (const tag of fresh) {
         const a = acc.get(tag)!
         a.entries++
-        const age = dayNums[last] - dayNums[i]
         const matured: string[] = []
-        for (const h of HORIZONS) {
+        for (const h of exits) {
           if (age < h.days) {
             const open = a.h[h.key].open
             open.n++
@@ -290,9 +339,9 @@ export function computeScorecard(input: Snapshot[], category?: AssetCategory, as
             if (e !== null) open.excess.push(e)
             continue
           }
-          const j = exitIndex(i, h.days)
+          const j = h.j
           if (j === null) continue
-          const exit = bySymbol[j].get(id)
+          const exit = lookup(j, row)
           const ret = exit ? ratioReturn(exit.p, row.p) : null
           if (ret === null) continue
           matured.push(h.key)
@@ -357,7 +406,11 @@ export function scorecardPage(sc: Scorecard, tag: string, page: number, query = 
   const search = query.get("search")?.trim().toUpperCase()
   const status = query.get("status")
   const horizon = sc.horizons.find((h) => h.key === query.get("horizon")) ?? sc.horizons[0]
-  const entries = sc.recent.filter((e) => {
+  const sort = query.get("sort")
+  const direction = query.get("asc") === "1" ? 1 : -1
+  // Already newest first. Slice this page directly without copying all entries.
+  const ordered = !sort || (sort === "date" && direction === -1)
+  const entries = ordered && !tag && !search && !status ? sc.recent : sc.recent.filter((e) => {
     if (tag && tag !== e.tag) return false
     if (search && !e.symbol.toUpperCase().includes(search)) return false
     switch (status) {
@@ -368,13 +421,12 @@ export function scorecardPage(sc: Scorecard, tag: string, page: number, query = 
       default: return true
     }
   })
-  const sort = query.get("sort")
-  const direction = query.get("asc") === "1" ? 1 : -1
-  switch (sort) {
+  const field = ordered ? null : sort
+  switch (field) {
     case "symbol": case "tag": case "date": case "age":
     case "entryPrice": case "lastPrice": case "returnToDate": case "excessToDate":
       entries.sort((a, b) => {
-        const x = a[sort], y = b[sort]
+        const x = a[field], y = b[field]
         if (x === y) return 0
         if (x === null) return 1
         if (y === null) return -1

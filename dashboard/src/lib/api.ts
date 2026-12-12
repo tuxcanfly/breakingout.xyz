@@ -45,6 +45,7 @@ async function cachedRequest<T>(key: string, ttlMs: number, fetcher: () => Promi
 
   const p = fetcher()
     .then((val) => {
+      if (memCache.size >= 64) memCache.delete(memCache.keys().next().value!)
       memCache.set(key, { value: val, expires: Date.now() + ttlMs })
       return val
     })
@@ -58,10 +59,25 @@ async function cachedRequest<T>(key: string, ttlMs: number, fetcher: () => Promi
 
 // ── Core API calls ─────────────────────────────────────────────────────────
 
-export async function fetchDashboard(): Promise<DashboardData> {
-  const res = await fetch(`${BASE_URL}/dashboard`)
+// A browser-managed 304 still hands JS the full cached response. Reuse the
+// parsed object too, preserving React memoization and avoiding storage writes.
+let previous: { etag: string; data: DashboardData } | undefined
+let pending: Promise<DashboardData> | undefined
+
+export function fetchDashboard(): Promise<DashboardData> {
+  return pending ??= requestDashboard().finally(() => { pending = undefined })
+}
+
+async function requestDashboard(): Promise<DashboardData> {
+  const res = await fetch(`${BASE_URL}/dashboard`, {
+    cache: "no-store",
+    headers: previous ? { "If-None-Match": previous.etag } : {},
+  })
+  if (res.status === 304 && previous) return previous.data
   if (!res.ok) throw new Error("Failed to fetch dashboard")
   const data = (await res.json()) as DashboardData
+  const etag = res.headers.get("etag")
+  previous = etag ? { etag, data } : undefined
   saveCachedDashboard(data)
   return data
 }
@@ -112,14 +128,14 @@ export async function fetchInsight(asset: ScreenerAsset): Promise<{ insight: str
   })
 }
 
-export async function fetchScorecard(category?: AssetCategory, body?: string, query = ""): Promise<Scorecard> {
+export async function fetchScorecard(category?: AssetCategory, body?: string, query = "", signal?: AbortSignal): Promise<Scorecard> {
   const qs = new URLSearchParams(query)
   if (category) qs.set("category", category)
   const res = await fetch(`${BASE_URL}/scorecard?${qs}`, body ? {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body,
-  } : undefined)
+    body, signal,
+  } : { signal })
   if (!res.ok) throw new Error("Failed to fetch scorecard")
   return res.json()
 }

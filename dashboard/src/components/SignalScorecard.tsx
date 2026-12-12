@@ -9,6 +9,7 @@ interface Props {
   category?: AssetCategory
   assets: ScreenerAsset[]
   filtered: boolean
+  lastUpdated: string
   starred: ReadonlySet<string>
   onToggleStar: (symbol: string) => void
   onPickAsset: (asset: ScreenerAsset) => void
@@ -63,7 +64,7 @@ const entryColumns: Column[] = [
 const price = new Intl.NumberFormat("en-US", { maximumSignificantDigits: 6, minimumSignificantDigits: 3 })
 const defaults = { tag: "", page: 0, search: "", status: "", sort: "date", asc: "0" }
 
-export function SignalScorecard({ category, assets, filtered, starred, onToggleStar, onPickAsset }: Props) {
+export function SignalScorecard({ category, assets, filtered, lastUpdated, starred, onToggleStar, onPickAsset }: Props) {
   const [result, setData] = useState<Scorecard | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loadedKey, setLoadedKey] = useState<string | null>(null)
@@ -77,28 +78,32 @@ export function SignalScorecard({ category, assets, filtered, starred, onToggleS
   if (selection.scope !== scope) setSelection({ ...defaults, scope })
   const { tag: selectedTag, page, search, status, sort, asc } = selection
   const update = (patch: Partial<typeof defaults>) => setSelection((prev) => ({ ...prev, page: 0, ...patch }))
-  const query = new URLSearchParams({ tag: selectedTag, page: String(page), search, status, sort, asc, horizon }).toString()
-  const requestKey = JSON.stringify([scope, reloadKey, query])
+  const entryHorizon = status === "open" || status === "matured" ? horizon : ""
+  const query = new URLSearchParams({ tag: selectedTag, page: String(page), search, status, sort, asc, horizon: entryHorizon }).toString()
+  const requestKey = JSON.stringify([scope, lastUpdated, reloadKey, query])
   const loading = loadedKey !== requestKey
   const [loadedScope, setLoadedScope] = useState("")
   const data = loadedScope === scope ? result : null
   const [signalSort, setSignalSort] = useState<Sort | null>(null)
 
   useEffect(() => {
-    let cancelled = false
-    fetchScorecard(category, body, query)
+    const controller = new AbortController()
+    const run = () => fetchScorecard(category, body, query, controller.signal)
       .then((d) => {
-        if (cancelled) return
+        if (controller.signal.aborted) return
         setLoadedScope(scope)
         setData(d)
         setError(null)
       })
-      .catch((e: unknown) => !cancelled && setError(e instanceof Error ? e.message : String(e)))
-      .finally(() => !cancelled && setLoadedKey(requestKey))
+      .catch((e: unknown) => !controller.signal.aborted && setError(e instanceof Error ? e.message : String(e)))
+      .finally(() => !controller.signal.aborted && setLoadedKey(requestKey))
+    const timer = search ? window.setTimeout(run, 150) : undefined
+    if (!search) void run()
     return () => {
-      cancelled = true
+      window.clearTimeout(timer)
+      controller.abort()
     }
-  }, [category, body, scope, query, requestKey])
+  }, [category, body, scope, query, requestKey, search])
 
   const rows = data?.signals.filter((s) => s.entries > 0) ?? []
   const sum = (get: (signal: ScorecardSignal) => number) => rows.reduce((total, s) => total + get(s), 0)

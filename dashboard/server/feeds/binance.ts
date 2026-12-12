@@ -10,11 +10,11 @@ const STABLECOIN_BASES = new Set([
 
 const LEVERAGED_RE = /(UP|DOWN|BULL|BEAR)USDT$/
 
-const cache: { data: string[]; ts: number } | null = { data: [], ts: 0 }
+const cache: { data: string[]; ts: number } = { data: [], ts: 0 }
 const CACHE_TTL = 10 * 60 * 1000
 
 export async function fetchTopCryptoSymbols(limit = 100): Promise<string[]> {
-  if (cache && Date.now() - cache.ts < CACHE_TTL) return cache.data
+  if (Date.now() - cache.ts < CACHE_TTL) return cache.data
 
   try {
     const res = await fetch("https://api.binance.com/api/v3/ticker/24hr?type=MINI", {
@@ -44,6 +44,6 @@ export async function fetchTopCryptoSymbols(limit = 100): Promise<string[]> {
     return clean
   } catch (err) {
     console.error("Binance top-N fetch:", err instanceof Error ? err.message : String(err))
-    return cache?.data ?? []
+    return cache.data
   }
 }

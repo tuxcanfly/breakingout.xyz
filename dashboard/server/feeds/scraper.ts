@@ -764,20 +764,22 @@ export async function fetchAllAssets() {
     adrP25ByCategory[cat] = adrs.length ? adrs[Math.floor(adrs.length * 0.25)] : 0
   }
 
-  const ratings = await fetchAnalystRatings(pick(baseStocks)).catch((err) => {
+  const stockAssets = pick(baseStocks)
+  const ratingsPromise = fetchAnalystRatings(stockAssets).catch((err) => {
     console.error("Analyst ratings fetch:", err instanceof Error ? err.message : String(err))
     return new Map<string, NonNullable<ScreenerAsset["analystRating"]>>()
   })
-  const ratedStocks = mergeAnalystRatings(pick(baseStocks), ratings)
-  console.log(`Merged analyst ratings: ${ratedStocks.filter((a) => a.analystRating).length}/${ratedStocks.length}`)
-
   const trendingSet = new Set(trending.symbols.map((x) => x.toUpperCase()))
 
   // Unusual options — its own shortlist pass; failures must not break a refresh.
-  const flow = await scanFlow(signaled, { intel: intel.feed, trending: trendingSet }).catch((err) => {
+  const flowPromise = scanFlow(signaled, { intel: intel.feed, trending: trendingSet }).catch((err) => {
     console.error("Options flow scan:", err instanceof Error ? err.message : String(err))
     return []
   })
+  const [ratings, flow] = await Promise.all([ratingsPromise, flowPromise])
+  const ratedStocks = mergeAnalystRatings(stockAssets, ratings)
+  console.log(`Merged analyst ratings: ${ratedStocks.filter((a) => a.analystRating).length}/${ratedStocks.length}`)
+
   const unusualFlow = new Set(flow.map((f) => f.symbol))
 
   const tag = (items: ScreenerAsset[]) =>

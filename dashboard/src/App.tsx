@@ -45,7 +45,6 @@ type TabId = AssetCategory | "all"
 type ViewId = "screener" | "themes" | "scorecard"
 
 const initialParams = new URLSearchParams(window.location.search)
-const initialCachedDashboard = loadCachedDashboard()
 
 function timeAgo(iso: string | undefined): string {
   if (!iso) return ""
@@ -208,8 +207,8 @@ function SkeletonTable() {
 }
 
 function App() {
-  const [data, setData] = useState<DashboardData | null>(initialCachedDashboard)
-  const [loading, setLoading] = useState(!initialCachedDashboard)
+  const [data, setData] = useState<DashboardData | null>(loadCachedDashboard)
+  const [loading, setLoading] = useState(!data)
   const [error, setError] = useState<string | null>(null)
   const [view, setView] = useState<ViewId>(() => {
     const v = initialParams.get("view")
@@ -390,7 +389,9 @@ function App() {
     [data],
   )
 
+  const searching = !!deferredFilter.trim()
   const searchIndex = useMemo(() => {
+    if (!searching) return null
     const idx = new Map<ScreenerAsset, string>()
     for (const a of allAssets) {
       idx.set(
@@ -412,7 +413,7 @@ function App() {
       )
     }
     return idx
-  }, [allAssets])
+  }, [allAssets, searching])
 
   // Symbol → asset lookup so the Intel feed can turn $TICKER chips into
   // clickable jumps to the right asset detail.
@@ -445,7 +446,7 @@ function App() {
       if (themeFilter && a.theme !== themeFilter) return false
       if (subthemeFilter && a.subtheme !== subthemeFilter) return false
       if (customSet && !customSet.has(a.symbol.toUpperCase())) return false
-      if (q && !(searchIndex.get(a)?.includes(q) ?? false)) return false
+      if (q && !(searchIndex?.get(a)?.includes(q) ?? false)) return false
       return true
     })
   }, [activeAssets, deferredFilter, sectorFilter, themeFilter, subthemeFilter, customTickersFilter, searchIndex])
@@ -998,6 +999,7 @@ function App() {
         {view === "scorecard" ? (
           <div className="mt-3">
             <SignalScorecard
+              lastUpdated={data.lastUpdated}
               category={activeTab === "all" ? undefined : activeTab}
               assets={filtered}
               starred={starred}

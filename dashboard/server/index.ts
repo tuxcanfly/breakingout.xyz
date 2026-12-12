@@ -1,6 +1,8 @@
 import { config as dotenvConfig } from "dotenv"
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "fs"
-import { gzipSync } from "zlib"
+import { existsSync } from "fs"
+import { readWarmCache, writeWarmCache } from "./warm-cache.js"
+import { gzipSync, gzip } from "zlib"
+import { promisify } from "node:util"
 import { createHash } from "crypto"
 import express from "express"
 import cors from "cors"
@@ -44,27 +46,7 @@ const EMPTY_DATA: DashboardData = {
   lastUpdated: new Date(0).toISOString(),
 }
 
-function loadWarmSnapshot(): DashboardData {
-  try {
-    if (!existsSync(SNAPSHOT_FILE)) return EMPTY_DATA
-    const parsed = JSON.parse(readFileSync(SNAPSHOT_FILE, "utf8")) as DashboardData
-    if (parsed && Array.isArray(parsed.stocks) && parsed.market) return parsed
-  } catch {
-    // Corrupt or unreadable cache — fall back cleanly.
-  }
-  return EMPTY_DATA
-}
-
-function saveWarmSnapshot(data: DashboardData): void {
-  try {
-    mkdirSync(DATA_DIR, { recursive: true })
-    writeFileSync(SNAPSHOT_FILE, JSON.stringify(data))
-  } catch {
-    // Ephemeral FS — cache is best-effort.
-  }
-}
-
-let dashboardData: DashboardData = loadWarmSnapshot()
+let dashboardData: DashboardData = readWarmCache(SNAPSHOT_FILE) ?? EMPTY_DATA
 
 const REFRESH_MS = 15 * 60 * 1000
 let isRefreshing = false
@@ -130,8 +112,9 @@ async function refreshData() {
   try {
     const data = await fetchAllAssets()
     dashboardData = { ...mergeKeepingLastGood(dashboardData, data), lastUpdated: new Date().toISOString() }
-    saveWarmSnapshot(dashboardData)
+    const saved = writeWarmCache(SNAPSHOT_FILE, dashboardData).catch(() => { /* ephemeral disk */ })
     recordSnapshot(dashboardData)
+    await saved
     invalidateCache()
     const elapsed = ((Date.now() - start) / 1000).toFixed(1)
     console.log(
@@ -151,16 +134,15 @@ async function refreshData() {
 
 app.get("/api/dashboard", (req, res) => {
   const { json, gzip, etag } = getSerializedDashboard()
+  res.vary("Accept-Encoding")
   res.setHeader("ETag", etag)
   res.setHeader("Cache-Control", "no-cache")
   if (req.headers["if-none-match"] === etag) {
     return res.status(304).end()
   }
-  const acceptEncoding = String(req.headers["accept-encoding"] || "")
   res.setHeader("Content-Type", "application/json; charset=utf-8")
-  if (acceptEncoding.includes("gzip")) {
+  if (req.headers["accept-encoding"] && req.acceptsEncodings("gzip", "identity") === "gzip") {
     res.setHeader("Content-Encoding", "gzip")
-    res.setHeader("Vary", "Accept-Encoding")
     return res.send(gzip)
   }
   return res.send(json)
@@ -234,7 +216,12 @@ const SCORECARD_CATEGORIES = new Set<AssetCategory>(["stocks", "crypto", "etfs",
 
 app.route("/api/scorecard").get(scorecard).post(scorecard)
 
-function scorecard(req: express.Request, res: express.Response) {
+// Scope compressed pages to the exact snapshot and asset filter. Eviction
+// and snapshot replacement release the corresponding pages automatically.
+const compressedPages = new WeakMap<ReturnType<typeof getScorecard>, Map<string, Promise<Buffer>>>()
+const compressPage = promisify(gzip)
+
+async function scorecard(req: express.Request, res: express.Response) {
   const category = String(req.query.category || "")
   if (category && !SCORECARD_CATEGORIES.has(category as AssetCategory)) {
     return res.status(400).json({ error: "Invalid category" })
@@ -250,8 +237,34 @@ function scorecard(req: express.Request, res: express.Response) {
     return res.status(400).json({ error: "Invalid scorecard page or tag" })
   }
   const sc = getScorecard((category || undefined) as AssetCategory | undefined, ids && new Set<string>(ids))
-  res.json(scorecardPage(sc, tag, page, new URL(req.originalUrl, "http://localhost").searchParams))
+  const render = () => scorecardPage(sc, tag, page, new URL(req.originalUrl, "http://localhost").searchParams)
+  res.vary("Accept-Encoding")
+  if (!req.headers["accept-encoding"] || req.acceptsEncodings("gzip", "identity") !== "gzip") {
+    return res.json(render())
+  }
+  let pages = compressedPages.get(sc)
+  if (!pages) {
+    pages = new Map()
+    compressedPages.set(sc, pages)
+  }
+  const key = req.originalUrl
+  let pending = pages.get(key)
+  if (!pending) {
+    pending = compressPage(JSON.stringify(render()), { level: 1 })
+    if (pages.size >= 4) pages.delete(pages.keys().next().value!)
+    pages.set(key, pending)
+  }
+  const body = await pending.catch(() => {
+    pages.delete(key)
+    return null
+  })
+  if (res.destroyed) return
+  if (!body) return res.json(render())
+  res.type("json").set("Content-Encoding", "gzip").send(body)
 }
+
+// Liveness must stay cheap and succeed while the initial feed is warming up.
+app.get("/api/live", (_req, res) => res.set("Cache-Control", "no-store").status(200).end())
 
 app.get("/api/health", (_req, res) => {
   const staleMs = Date.now() - new Date(dashboardData.lastUpdated).getTime()
@@ -269,7 +282,19 @@ app.get("/api/health", (_req, res) => {
 // ── Static frontend ────────────────────────────────────────────────────────
 
 const distPath = path.resolve(__dirname, "../dist")
-app.use(express.static(distPath, { maxAge: "1d" }))
+// Vite fingerprints these assets. Keep HTML revalidatable across deploys.
+app.use("/assets", (req, res, next) => {
+  if (!/^\/[\w.-]+\.(js|css)$/.test(req.path)) return next()
+  res.vary("Accept-Encoding")
+  const file = path.join(distPath, "assets", req.path + ".br")
+  if (req.headers["accept-encoding"] && req.acceptsEncodings("br", "identity") === "br" && existsSync(file)) {
+    res.type(path.extname(req.path))
+    res.setHeader("Content-Encoding", "br")
+    return res.sendFile(file, { maxAge: "1y", immutable: true })
+  }
+  next()
+}, express.static(path.join(distPath, "assets"), { maxAge: "1y", immutable: true }))
+app.use(express.static(distPath))
 
 app.use((req, res, next) => {
   if (req.path.startsWith("/api") || req.path.includes(".")) return next()

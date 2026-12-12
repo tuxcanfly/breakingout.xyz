@@ -7,7 +7,7 @@ services:
     rootDir: dashboard
     buildCommand: npm install && npm run build
     startCommand: npm start
-    healthCheckPath: /api/dashboard
+    healthCheckPath: /api/live
     envVars:
       - key: NODE_ENV
         value: production

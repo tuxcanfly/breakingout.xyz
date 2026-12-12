@@ -87,6 +87,7 @@ export async function fetchYahooTrending(): Promise<TrendingStock[]> {
   const parsed = JSON.parse(decoded) as {
     body?: string
   }
+  if (!parsed.body) throw new Error("Yahoo trending body missing")
   const body = JSON.parse(parsed.body) as {
     finance?: {
       result?: Array<{

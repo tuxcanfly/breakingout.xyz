@@ -94,3 +94,36 @@ fly certs add breakingout.xyz
 ```
 
 Then set a CNAME at your registrar pointing to `breakingout.fly.dev`.
+
+## Performance checks
+
+Run these in `dashboard/` with Node 22.
+
+- `npm run test:performance` checks scorecard results, watchlist isolation and eviction, same-day invalidation, warm-cache recovery and browser poll reuse. It uses temporary fixtures and no network.
+- `npm run bench` reads the local dashboard cache. To compare revisions, pass the same file to each with `npm run bench -- /path/to/dashboard-cache.json.gz`. Plain JSON works too. Copy the benchmark script to older revisions that lack it.
+- `npm run typecheck`, `npm run lint` and `npm run build` check the application, server entry point, benchmark and production bundle.
+
+### Local measurements
+
+Baseline commit `315df61`, Node 22.23.1, 1,178 cached assets, fixture hash `ad8452205ec7`. The benchmark replays a single real snapshot with 35 days of deterministic price changes and tag transitions in a temporary directory. Times below are medians of three runs. CPU is process CPU per call averaged within each run. The unchanged poll uses a simulated Fetch response and a storage write counter.
+
+| In-process workload | Before | After |
+| --- | ---: | ---: |
+| Cold filtered scorecard, including history load | 55.93 ms | 51.75 ms |
+| Cold CPU | 84.23 ms | 85.66 ms |
+| Repeated filtered page, 30 symbols | 21.01 ms | 0.0054 ms |
+| Repeated filtered page CPU | 32.14 ms | 0.0312 ms |
+| Four alternating watchlists, CPU including misses | 20.43 ms | 2.39 ms |
+| Unchanged poll, client processing | 7.83 ms | 0.0057 ms |
+| Retained JS heap after GC | 21.1 MiB | 18.1 MiB |
+| Peak resident memory of benchmark process | 228.8 MiB | 160.0 MiB |
+
+All five output fingerprints matched. Microsecond timings are sensitive to runtime noise. Use the regression checks for correctness and avoided work, and compare multiple runs for timing changes.
+
+A separate loopback test ran both builds with feed refresh disabled and the same replay. Alternating two filtered pages over one HTTP connection took 20.73 ms vs 0.415 ms median after five warmups, across 55 measured calls. With a new connection per request the median was 21.47 ms vs 0.752 ms. Filtered response bodies fell from 20,796 to 2,723 bytes with gzip. Chromium downloaded 447,081 vs 118,797 bytes of JS and CSS and recorded five vs one dashboard storage writes across initial load and four unchanged refreshes. Results exclude production network conditions, live provider latency and actual user concurrency.
+
+### Operational tradeoffs
+
+- The filtered scorecard cache holds up to eight selections and 10,000 combined entries. Each cached scorecard can reuse four compressed pages. Recording a snapshot invalidates the results and category medians. Larger selections still work and bypass the filtered cache when over budget.
+- New warm snapshots use atomic replacement of `data/dashboard-cache.json.gz`. The fixture compressed from 884,424 to 131,342 bytes. A legacy JSON file remains readable as a fallback and still occupies space if present. Brotli sidecars add about 119 KB to the build. Daily history retention is unchanged.
+- Render checks `/api/live` for process liveness with an empty response. Use `/api/health` to monitor data freshness. Upstream failures can leave a live process serving stale data.
