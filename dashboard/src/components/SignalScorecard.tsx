@@ -1,12 +1,16 @@
 import { useEffect, useMemo, useState } from "react"
-import { Target, RefreshCw } from "lucide-react"
+import { Target, RefreshCw, Star } from "lucide-react"
 import type { AssetCategory, Scorecard, ScorecardHorizonKey, ScorecardSignal, ScreenerAsset } from "../types"
 import { fetchScorecard } from "../lib/api"
+import "./SignalScorecard.css"
 import { PRESETS } from "../lib/presets"
 
 interface Props {
   category?: AssetCategory
   assets: ScreenerAsset[]
+  filtered: boolean
+  starred: ReadonlySet<string>
+  onToggleStar: (symbol: string) => void
   onPickAsset: (asset: ScreenerAsset) => void
 }
 
@@ -28,21 +32,64 @@ const tone = (v: number | null | undefined) =>
 const rateTone = (v: number | null | undefined) =>
   v === null || v === undefined ? "var(--sol-base1)" : v >= 55 ? "var(--sol-green)" : v <= 45 ? "var(--sol-red)" : "var(--sol-base01)"
 
-export function SignalScorecard({ category, assets, onPickAsset }: Props) {
-  const [data, setData] = useState<Scorecard | null>(null)
+type Sort = { key: string; asc: boolean }
+type Column = [key: string, label: string, hint: string]
+
+function Headers({ columns, sort, change }: { columns: Column[]; sort: Sort; change: (s: Sort) => void }) {
+  return columns.map(([key, label, hint]) => {
+    const active = sort.key === key
+    const asc = active ? !sort.asc : ["symbol", "tag", "signal"].includes(key)
+    return (
+      <th key={key} aria-sort={active ? sort.asc ? "ascending" : "descending" : "none"}>
+        <button title={hint} onClick={() => change({ key, asc })}>
+          {label} <span aria-hidden>{active ? sort.asc ? "↑" : "↓" : "↕"}</span>
+        </button>
+      </th>
+    )
+  })
+}
+
+const entryColumns: Column[] = [
+  ["symbol", "Symbol", "Open ticker details"],
+  ["tag", "Signal", "Tag gained on the entry date"],
+  ["date", "Date", "Entry date in New York"],
+  ["entryPrice", "Entry", "Price on the entry date"],
+  ["lastPrice", "Latest", "Price at the latest snapshot"],
+  ["age", "Age", "Calendar days since entry"],
+  ["returnToDate", "Return", "Return from entry to latest snapshot"],
+  ["excessToDate", "Excess", "Return to date minus category median"],
+]
+
+const price = new Intl.NumberFormat("en-US", { maximumSignificantDigits: 6, minimumSignificantDigits: 3 })
+const defaults = { tag: "", page: 0, search: "", status: "", sort: "date", asc: "0" }
+
+export function SignalScorecard({ category, assets, filtered, starred, onToggleStar, onPickAsset }: Props) {
+  const [result, setData] = useState<Scorecard | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loadedKey, setLoadedKey] = useState<string | null>(null)
   const [horizon, setHorizon] = useState<ScorecardHorizonKey>("1m")
-  const [selectedTag, setSelectedTag] = useState<string | null>(null)
   const [reloadKey, setReloadKey] = useState(0)
-  const requestKey = `${category ?? "all"}|${reloadKey}`
+  const body = useMemo(() => filtered
+    ? JSON.stringify({ assetIds: assets.map((a) => `${a.category}:${a.symbol}`).sort() })
+    : undefined, [assets, filtered])
+  const scope = `${category ?? "all"}|${body ?? ""}`
+  const [selection, setSelection] = useState({ ...defaults, scope })
+  if (selection.scope !== scope) setSelection({ ...defaults, scope })
+  const { tag: selectedTag, page, search, status, sort, asc } = selection
+  const update = (patch: Partial<typeof defaults>) => setSelection((prev) => ({ ...prev, page: 0, ...patch }))
+  const query = new URLSearchParams({ tag: selectedTag, page: String(page), search, status, sort, asc, horizon }).toString()
+  const requestKey = JSON.stringify([scope, reloadKey, query])
   const loading = loadedKey !== requestKey
+  const [loadedScope, setLoadedScope] = useState("")
+  const data = loadedScope === scope ? result : null
+  const [signalSort, setSignalSort] = useState<Sort | null>(null)
 
   useEffect(() => {
     let cancelled = false
-    fetchScorecard(category)
+    fetchScorecard(category, body, query)
       .then((d) => {
         if (cancelled) return
+        setLoadedScope(scope)
         setData(d)
         setError(null)
       })
@@ -51,28 +98,50 @@ export function SignalScorecard({ category, assets, onPickAsset }: Props) {
     return () => {
       cancelled = true
     }
-  }, [category, requestKey])
+  }, [category, body, scope, query, requestKey])
 
-  const rows = useMemo(() => {
-    if (!data) return []
-    const key = (s: ScorecardSignal) => s.horizons[horizon].avgExcess ?? s.open.avgExcess ?? -Infinity
-    return [...data.signals]
-      .filter((s) => s.entries > 0)
-      .sort((a, b) => key(b) - key(a) || b.entries - a.entries)
-  }, [data, horizon])
+  const rows = data?.signals.filter((s) => s.entries > 0) ?? []
+  const sum = (get: (signal: ScorecardSignal) => number) => rows.reduce((total, s) => total + get(s), 0)
+  const entries = sum((s) => s.entries)
+  const matured = sum((s) => s.horizons[horizon].n)
+  const open = sum((s) => s.horizons[horizon].open.n)
+  const meta = data?.horizons.find((h) => h.key === horizon)
+  const remaining = (meta?.days ?? 0) - (data?.oldestAge ?? 0)
+  const columns: Column[] = [
+    ["signal", "Signal", "Select a row to filter recent entries"],
+    ["entries", "Entries", "All recorded starts of this signal"],
+    ["open", "Open", "Entries younger than the selected horizon"],
+    ["live", "Open avg", "Mean return to date of open entries"],
+    ["edge", "Open excess", "Mean excess return to date of open entries"],
+  ]
+  if (matured) columns.push(
+    ["n", "Matured", "Entries with a valid exit price at the selected horizon"],
+    ["avgReturn", "Avg", "Mean return at the selected horizon"],
+    ["medianReturn", "Median", "Median return at the selected horizon"],
+    ["hitRate", "Hit", "Share of positive returns"],
+    ["beatRate", "Beat", "Share beating the category median"],
+    ["avgExcess", "Excess", "Mean return above the category median"],
+  )
+  const order = signalSort && columns.some(([key]) => key === signalSort.key)
+    ? signalSort : { key: matured ? "avgExcess" : "edge", asc: false }
+  const metrics = (s: ScorecardSignal): Record<string, number | string | null> => {
+    const { open, ...stats } = s.horizons[horizon]
+    return { signal: tagLabel(s.tag), entries: s.entries, open: open.n, live: open.avgReturn, edge: open.avgExcess, ...stats }
+  }
+  rows.sort((a, b) => {
+    const x = metrics(a)[order.key], y = metrics(b)[order.key]
+    if (x === y) return b.entries - a.entries
+    if (x === null) return 1
+    if (y === null) return -1
+    return (x < y ? -1 : 1) * (order.asc ? 1 : -1)
+  })
 
   const assetsByKey = useMemo(() => new Map(assets.map((a) => [`${a.category}:${a.symbol.toUpperCase()}`, a])), [assets])
 
-  const recent = useMemo(
-    () => (data?.recent ?? []).filter((e) => !selectedTag || e.tag === selectedTag).slice(0, 60),
-    [data, selectedTag],
-  )
-
-  const horizonMeta = data?.horizons.find((h) => h.key === horizon)
-  const matured = rows.reduce((n, s) => n + s.horizons[horizon].n, 0)
+  const recent = data?.recent ?? []
 
   return (
-    <div className="space-y-3 animate-fadeIn">
+    <div className="sc space-y-3 animate-fadeIn">
       <div
         className="rounded-lg border px-3 py-2.5 flex items-center justify-between flex-wrap gap-2"
         style={{ backgroundColor: "var(--sol-base2)", borderColor: "var(--sol-base1)" }}
@@ -87,7 +156,7 @@ export function SignalScorecard({ category, assets, onPickAsset }: Props) {
               <button
                 key={h.key}
                 type="button"
-                onClick={() => setHorizon(h.key)}
+                onClick={() => { setHorizon(h.key); update({}) }}
                 className="px-2.5 py-0.5 rounded font-semibold uppercase cursor-pointer transition-colors"
                 style={{
                   fontSize: "10px",
@@ -105,6 +174,7 @@ export function SignalScorecard({ category, assets, onPickAsset }: Props) {
               ? `${data.days} daily snapshot${data.days === 1 ? "" : "s"} · ${data.firstDate} → ${data.lastDate}`
               : "No history yet"}
             {category ? ` · ${category}` : ""}
+            {filtered && ` · ${assets.length} matching asset${assets.length === 1 ? "" : "s"}`}
           </span>
         </div>
         <button
@@ -118,134 +188,130 @@ export function SignalScorecard({ category, assets, onPickAsset }: Props) {
         </button>
       </div>
 
-      <div style={{ color: "var(--sol-base01)", fontSize: "11px" }}>
-        An <b>entry</b> is the first daily snapshot where a name gains a tag. Returns are measured from that day's price;{" "}
-        <b>excess</b> and <b>beat</b> compare each entry to the median return of all {category ?? "same-category"} assets over the same
-        window. Signals still inside the horizon count as <b>open</b> with their return to date.
-      </div>
-
-      {error && (
-        <div className="rounded-md border px-3 py-2" style={{ borderColor: "var(--sol-red)", color: "var(--sol-red)", fontSize: "12px" }}>
-          {error}
-        </div>
+      {error && !loading && <div role="alert">{error}. Try Reload.</div>}
+      {data && (
+        <section className="sc-panel">
+          <div className="grid grid-cols-2 sm:grid-cols-5">
+            {[
+              ["Signals", rows.length], ["Entries", entries], [`Open · ${meta?.label}`, open],
+              [`Matured · ${meta?.label}`, matured],
+              [matured ? "Matured share" : `First ${meta?.label} target`, matured ? `${Math.round(matured / entries * 100)}%`
+                : !entries ? "—" : remaining > 0 ? `In ${remaining}d` : "Awaiting price"],
+            ].map(([label, value]) => (
+              <div className="px-3 py-2" key={label}>
+                <div className="uppercase tracking-wide text-[10px]">{label}</div>
+                <strong className="text-lg tabular-nums">{value}</strong>
+              </div>
+            ))}
+          </div>
+          {!matured && entries > 0 && (
+            <div className="sc-rule px-3 py-2">
+              <div className="grid gap-4 sm:grid-cols-3">
+                {data.horizons.map((h) => (
+                  <div key={h.key} className="flex items-center gap-2">
+                    <b>{h.label}</b>
+                    <progress aria-label={h.label} value={Math.min(data.oldestAge, h.days)} max={h.days} />
+                    {Math.min(data.oldestAge, h.days)}/{h.days}d
+                  </div>
+                ))}
+              </div>
+              <p className="mt-1">Oldest entry as of {data.lastDate}. Results need a valid price on or after the target date.</p>
+            </div>
+          )}
+        </section>
       )}
-
-      {data && matured === 0 && (
-        <div
-          className="rounded-md border px-3 py-2"
-          style={{ borderColor: "var(--sol-yellow)", backgroundColor: "rgba(181,137,0,0.08)", color: "var(--sol-base00)", fontSize: "12px" }}
-        >
-          {data.days < 2
-            ? "History is building — the server saves one snapshot per trading day, and entries appear from the second day."
-            : `No ${horizonMeta?.label ?? ""} results yet: entries need ${horizonMeta?.days ?? "?"} days to mature. Open signals show return to date below.`}
-        </div>
-      )}
-
-      <div className="rounded-lg border overflow-x-auto" style={{ borderColor: "var(--sol-base1)", backgroundColor: "var(--sol-base3)" }}>
-        <table className="w-full tabular-nums" style={{ fontSize: "12px" }}>
-          <thead>
-            <tr style={{ color: "var(--sol-base01)", fontSize: "10px", textTransform: "uppercase", letterSpacing: "0.04em" }}>
-              <th className="text-left px-3 py-2">Signal</th>
-              <th className="text-right px-2 py-2" title="Total entries across history">Entries</th>
-              <th className="text-right px-2 py-2" title={`Entries with a ${horizonMeta?.label} exit price`}>Matured</th>
-              <th className="text-right px-2 py-2">Avg</th>
-              <th className="text-right px-2 py-2">Median</th>
-              <th className="text-right px-2 py-2" title="Share of entries with a positive return">Hit</th>
-              <th className="text-right px-2 py-2" title="Share of entries that beat the category median">Beat</th>
-              <th className="text-right px-2 py-2" title="Average return minus category median">Excess</th>
-              <th className="text-right px-2 py-2" title="Entries younger than 1W">Open</th>
-              <th className="text-right px-3 py-2" title="Open entries: average excess to date">Open excess</th>
-            </tr>
-          </thead>
+      <section className="sc-panel overflow-x-auto">
+        <table>
+          <thead><tr><Headers columns={columns} sort={order} change={setSignalSort} /></tr></thead>
           <tbody>
-            {rows.length === 0 && (
-              <tr>
-                <td colSpan={10} className="px-3 py-6 text-center" style={{ color: "var(--sol-base1)" }}>
-                  {loading ? "Loading…" : "No signal entries recorded yet."}
-                </td>
-              </tr>
-            )}
+            {!rows.length && <tr><td colSpan={columns.length}>
+              {loading ? "Loading…" : error ? "Results unavailable" : data && data.days < 2
+                ? "Waiting for a second daily snapshot to detect new signals." : "No signal entries recorded yet."}
+            </td></tr>}
             {rows.map((s) => {
-              const h = s.horizons[horizon]
               const active = selectedTag === s.tag
+              const values = metrics(s)
               return (
-                <tr
-                  key={s.tag}
-                  onClick={() => setSelectedTag(active ? null : s.tag)}
-                  className="border-t cursor-pointer transition-colors"
-                  style={{ borderColor: "var(--sol-base2)", backgroundColor: active ? "rgba(38,139,210,0.08)" : undefined }}
-                  title="Click to filter recent entries"
-                >
-                  <td className="px-3 py-1.5 font-semibold" style={{ color: "var(--sol-base02)" }}>{tagLabel(s.tag)}</td>
-                  <td className="text-right px-2 py-1.5" style={{ color: "var(--sol-base00)" }}>{s.entries}</td>
-                  <td className="text-right px-2 py-1.5" style={{ color: "var(--sol-base00)" }}>{h.n}</td>
-                  <td className="text-right px-2 py-1.5" style={{ color: tone(h.avgReturn) }}>{fmtPct(h.avgReturn)}</td>
-                  <td className="text-right px-2 py-1.5" style={{ color: tone(h.medianReturn) }}>{fmtPct(h.medianReturn)}</td>
-                  <td className="text-right px-2 py-1.5" style={{ color: rateTone(h.hitRate) }}>{h.hitRate === null ? "—" : `${h.hitRate}%`}</td>
-                  <td className="text-right px-2 py-1.5" style={{ color: rateTone(h.beatRate) }}>{h.beatRate === null ? "—" : `${h.beatRate}%`}</td>
-                  <td className="text-right px-2 py-1.5 font-bold" style={{ color: tone(h.avgExcess) }}>{fmtPct(h.avgExcess)}</td>
-                  <td className="text-right px-2 py-1.5" style={{ color: "var(--sol-base00)" }}>{s.open.n}</td>
-                  <td className="text-right px-3 py-1.5" style={{ color: tone(s.open.avgExcess) }}>{fmtPct(s.open.avgExcess)}</td>
+                <tr key={s.tag} className={active ? "sc-selected" : ""}
+                  onClick={() => update({ tag: active ? "" : s.tag })}>
+                  <td><button aria-pressed={active} className="font-semibold">{tagLabel(s.tag)}</button></td>
+                  {columns.slice(1).map(([key]) => {
+                    const v = values[key] as number | null
+                    if (["entries", "n", "open"].includes(key)) return <td key={key}>{v}</td>
+                    const rate = key === "hitRate" || key === "beatRate"
+                    const color = rate ? rateTone(v) : tone(v)
+                    const strength = v === null ? 0 : Math.min(Math.abs(rate ? v - 50 : v * 3), 15)
+                    return (
+                      <td key={key} style={{ color, background: `color-mix(in srgb, currentColor ${strength}%, transparent)` }}>
+                        {rate && v !== null ? <>{v}%<div className="sc-bar"><div style={{ width: `${v}%` }} /></div></> : fmtPct(v)}
+                      </td>
+                    )
+                  })}
                 </tr>
               )
             })}
           </tbody>
         </table>
-      </div>
-
-      <div className="rounded-lg border" style={{ borderColor: "var(--sol-base1)", backgroundColor: "var(--sol-base3)" }}>
-        <div className="flex items-center justify-between px-3 py-2 border-b" style={{ borderColor: "var(--sol-base2)" }}>
-          <span className="font-bold" style={{ color: "var(--sol-base02)", fontSize: "12px" }}>
-            Recent entries{selectedTag ? ` · ${tagLabel(selectedTag)}` : ""}
-          </span>
-          {selectedTag && (
-            <button type="button" onClick={() => setSelectedTag(null)} className="cursor-pointer" style={{ fontSize: "11px", color: "var(--sol-blue)" }}>
-              Show all
-            </button>
+        <p className="sc-rule px-3 py-2">Select a signal to filter entries. Open returns run through the latest snapshot. Excess compares each return with its category median.</p>
+      </section>
+      <section className="sc-panel" aria-busy={loading}>
+        <div className="flex items-center flex-wrap gap-2 px-3 py-2">
+          <strong>Recent entries{selectedTag && ` · ${tagLabel(selectedTag)}`}</strong>
+          {selectedTag && <button className="sc-link" onClick={() => update({ tag: "" })}>Show all</button>}
+          <span>Returns to date</span>
+          <input type="search" aria-label="Search entries" placeholder="Search symbol" className="sm:ml-auto"
+            value={search} onChange={(e) => update({ search: e.target.value })} />
+          <select aria-label="Entry filter" value={status} onChange={(e) => update({ status: e.target.value })}>
+            <option value="">All entries</option>
+            <option value="open">Open · {meta?.label}</option>
+            <option value="matured">Matured · {meta?.label}</option>
+            <option value="winners">Winners to date</option>
+            <option value="losers">Losers to date</option>
+          </select>
+          {data && (
+            <div className="flex items-center gap-2">
+              {data.recentTotal > data.pageSize && <button className="sc-link" disabled={!page || loading}
+                onClick={() => update({ page: page - 1 })}>Previous</button>}
+              <span aria-live="polite">{loading ? "Loading…" : data.recentTotal
+                ? `${page * data.pageSize + 1}–${page * data.pageSize + recent.length} of ${data.recentTotal}` : "0 entries"}</span>
+              {data.recentTotal > data.pageSize && <button className="sc-link" disabled={(page + 1) * data.pageSize >= data.recentTotal || loading}
+                onClick={() => update({ page: page + 1 })}>Next</button>}
+            </div>
           )}
         </div>
-        {recent.length === 0 ? (
-          <div className="px-3 py-4 text-center" style={{ color: "var(--sol-base1)", fontSize: "12px" }}>
-            No entries yet.
-          </div>
-        ) : (
-          <div className="grid gap-x-4 px-3 py-2" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))" }}>
-            {recent.map((e) => {
-              const asset = assetsByKey.get(`${e.category}:${e.symbol.toUpperCase()}`)
-              return (
-                <div
-                  key={`${e.tag}:${e.category}:${e.symbol}:${e.date}`}
-                  className="flex items-center gap-2 py-1 border-b tabular-nums"
-                  style={{ borderColor: "var(--sol-base2)", fontSize: "12px" }}
-                >
-                  <button
-                    type="button"
-                    disabled={!asset}
-                    onClick={() => asset && onPickAsset(asset)}
-                    className="font-bold"
-                    style={{ color: asset ? "var(--sol-blue)" : "var(--sol-base01)", cursor: asset ? "pointer" : "default", minWidth: 56, textAlign: "left" }}
-                  >
-                    {e.symbol}
-                  </button>
-                  <span className="truncate flex-1" style={{ color: "var(--sol-base01)", fontSize: "11px" }}>
-                    {tagLabel(e.tag)} · {e.date.slice(5)}
-                  </span>
-                  {e.date === data?.lastDate ? (
-                    <span style={{ color: "var(--sol-blue)", fontSize: "10px", fontWeight: 700 }}>NEW</span>
-                  ) : (
-                    <>
-                      <span style={{ color: tone(e.returnToDate) }} title="Return since entry">{fmtPct(e.returnToDate)}</span>
-                      <span style={{ color: tone(e.excessToDate), fontSize: "10px", minWidth: 44, textAlign: "right" }} title="Excess vs category median">
-                        {fmtPct(e.excessToDate)}
-                      </span>
-                    </>
-                  )}
-                </div>
-              )
-            })}
-          </div>
-        )}
-      </div>
+        <div className="overflow-auto max-h-[65vh]">
+          <table className="sc-entries">
+            <thead><tr>
+              <th aria-label="Starred" />
+              <Headers columns={entryColumns} sort={{ key: sort, asc: asc === "1" }}
+                change={(s) => update({ sort: s.key, asc: s.asc ? "1" : "0" })} />
+            </tr></thead>
+            <tbody className={loading ? "opacity-50" : ""}>
+              {!loading && (error || !recent.length) && <tr><td colSpan={9}>{error ? "Entries unavailable" : "No matching entries."}</td></tr>}
+              {!error && recent.map((e) => {
+                const asset = assetsByKey.get(`${e.category}:${e.symbol.toUpperCase()}`)
+                const marked = starred.has(e.symbol)
+                return (
+                  <tr key={`${e.tag}:${e.category}:${e.symbol}:${e.date}`}>
+                    <td><button aria-label={`${marked ? "Unstar" : "Star"} ${e.symbol}`} aria-pressed={marked}
+                      onClick={() => onToggleStar(e.symbol)}>
+                      <Star size={14} color={marked ? "var(--sol-yellow)" : "currentColor"} fill={marked ? "var(--sol-yellow)" : "none"} />
+                    </button></td>
+                    <td><button className="sc-link font-bold" disabled={!asset} onClick={() => asset && onPickAsset(asset)}>{e.symbol}</button></td>
+                    <td>{tagLabel(e.tag)}</td>
+                    <td>{e.date}</td>
+                    <td>{price.format(e.entryPrice)}</td>
+                    <td>{e.lastPrice === null ? "—" : price.format(e.lastPrice)}</td>
+                    <td>{e.age ? `${e.age}d` : "NEW"}</td>
+                    <td style={{ color: tone(e.returnToDate) }}>{fmtPct(e.returnToDate)}</td>
+                    <td style={{ color: tone(e.excessToDate) }}>{fmtPct(e.excessToDate)}</td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      </section>
     </div>
   )
 }

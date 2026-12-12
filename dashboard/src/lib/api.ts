@@ -112,9 +112,14 @@ export async function fetchInsight(asset: ScreenerAsset): Promise<{ insight: str
   })
 }
 
-export async function fetchScorecard(category?: AssetCategory): Promise<Scorecard> {
-  const qs = category ? `?category=${encodeURIComponent(category)}` : ""
-  const res = await fetch(`${BASE_URL}/scorecard${qs}`)
+export async function fetchScorecard(category?: AssetCategory, body?: string, query = ""): Promise<Scorecard> {
+  const qs = new URLSearchParams(query)
+  if (category) qs.set("category", category)
+  const res = await fetch(`${BASE_URL}/scorecard?${qs}`, body ? {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body,
+  } : undefined)
   if (!res.ok) throw new Error("Failed to fetch scorecard")
   return res.json()
 }

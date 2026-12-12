@@ -212,6 +212,7 @@ export interface ScorecardHorizonStats {
   avgReturn: number | null
   medianReturn: number | null
   hitRate: number | null
+  open: { n: number; avgReturn: number | null; avgExcess: number | null }
   beatRate: number | null
   avgExcess: number | null
 }
@@ -231,6 +232,8 @@ export interface ScorecardEntry {
   entryPrice: number
   lastPrice: number | null
   returnToDate: number | null
+  age: number
+  matured: string[]
   excessToDate: number | null
 }
 
@@ -241,4 +244,7 @@ export interface Scorecard {
   horizons: { key: ScorecardHorizonKey; label: string; days: number }[]
   signals: ScorecardSignal[]
   recent: ScorecardEntry[]
+  oldestAge: number
+  recentTotal: number
+  pageSize: number
 }

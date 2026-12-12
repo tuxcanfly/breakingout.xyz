@@ -65,6 +65,7 @@ export interface HorizonStats {
   avgReturn: number | null
   medianReturn: number | null
   hitRate: number | null
+  open: { n: number; avgReturn: number | null; avgExcess: number | null }
   beatRate: number | null
   avgExcess: number | null
 }
@@ -84,6 +85,8 @@ export interface SignalEntry {
   entryPrice: number
   lastPrice: number | null
   returnToDate: number | null
+  age: number
+  matured: string[]
   excessToDate: number | null
 }
 
@@ -181,7 +184,8 @@ export function historyDays(): number {
   return load().size
 }
 
-export function getScorecard(category?: AssetCategory): Scorecard {
+export function getScorecard(category?: AssetCategory, assetIds?: ReadonlySet<string>): Scorecard {
+  if (assetIds) return computeScorecard([...load().values()], category, assetIds)
   const key = category ?? "all"
   let sc = scorecardCache.get(key)
   if (!sc) {
@@ -212,7 +216,7 @@ const rate = (hits: number, n: number) => (n ? Math.round((hits / n) * 100) : nu
  * same-category return across the same window, so a rising tide doesn't make
  * every signal look good.
  */
-export function computeScorecard(input: Snapshot[], category?: AssetCategory): Scorecard {
+export function computeScorecard(input: Snapshot[], category?: AssetCategory, assetIds?: ReadonlySet<string>): Scorecard {
   const snaps = [...input]
     .map((s) => ({ ...s, rows: category ? s.rows.filter((r) => r.c === category) : s.rows }))
     .sort((a, b) => a.date.localeCompare(b.date))
@@ -246,10 +250,12 @@ export function computeScorecard(input: Snapshot[], category?: AssetCategory): S
   }
 
   interface Acc { rets: number[]; excess: number[] }
-  const acc = new Map<string, { entries: number; h: Record<string, Acc>; open: Acc & { n: number } }>()
+  const acc = new Map<string, { entries: number; h: Record<string, Acc & { open: Acc & { n: number } }> }>()
   const recent: SignalEntry[] = []
   for (const tag of SIGNAL_TAGS) {
-    acc.set(tag, { entries: 0, h: Object.fromEntries(HORIZONS.map((h) => [h.key, { rets: [], excess: [] }])), open: { n: 0, rets: [], excess: [] } })
+    acc.set(tag, { entries: 0, h: Object.fromEntries(HORIZONS.map((h) => [h.key, {
+      rets: [], excess: [], open: { n: 0, rets: [], excess: [] },
+    }])) })
   }
 
   for (let i = 1; i < snaps.length; i++) {
@@ -257,6 +263,8 @@ export function computeScorecard(input: Snapshot[], category?: AssetCategory): S
     for (const row of snaps[i].rows) {
       if (!row.t.length) continue
       const id = `${row.c}:${row.s}`
+      // Restrict entries only, keeping the full category for the median benchmark.
+      if (assetIds && !assetIds.has(id)) continue
       const prev = bySymbol[i - 1].get(id)
       if (!prev) continue
       const fresh = row.t.filter((t) => !prev.t.includes(t))
@@ -270,26 +278,31 @@ export function computeScorecard(input: Snapshot[], category?: AssetCategory): S
       for (const tag of fresh) {
         const a = acc.get(tag)!
         a.entries++
+        const age = dayNums[last] - dayNums[i]
+        const matured: string[] = []
         for (const h of HORIZONS) {
+          if (age < h.days) {
+            const open = a.h[h.key].open
+            open.n++
+            const r = i === last ? 0 : toDate
+            const e = i === last ? 0 : excessToDate
+            if (r !== null) open.rets.push(r)
+            if (e !== null) open.excess.push(e)
+            continue
+          }
           const j = exitIndex(i, h.days)
           if (j === null) continue
           const exit = bySymbol[j].get(id)
           const ret = exit ? ratioReturn(exit.p, row.p) : null
           if (ret === null) continue
+          matured.push(h.key)
           const b = baseline(row.c, i, j)
           a.h[h.key].rets.push(ret)
           if (b !== null) a.h[h.key].excess.push(ret - b)
         }
-        // Open = younger than the shortest horizon, by age rather than by
-        // whether an exit price happened to be found.
-        if (dayNums[last] - dayNums[i] < HORIZONS[0].days) {
-          a.open.n++
-          const r = i === last ? 0 : toDate
-          const e = i === last ? 0 : excessToDate
-          if (r !== null) a.open.rets.push(r)
-          if (e !== null) a.open.excess.push(e)
-        }
         recent.push({
+          age,
+          matured,
           tag,
           symbol: row.s,
           category: row.c,
@@ -307,9 +320,10 @@ export function computeScorecard(input: Snapshot[], category?: AssetCategory): S
     const a = acc.get(tag)!
     const horizons = Object.fromEntries(
       HORIZONS.map((h) => {
-        const { rets, excess } = a.h[h.key]
+        const { rets, excess, open } = a.h[h.key]
         return [h.key, {
           n: rets.length,
+          open: { n: open.n, avgReturn: pct(mean(open.rets)), avgExcess: pct(mean(open.excess)) },
           avgReturn: pct(mean(rets)),
           medianReturn: pct(median(rets)),
           hitRate: rate(rets.filter((r) => r > 0).length, rets.length),
@@ -322,7 +336,7 @@ export function computeScorecard(input: Snapshot[], category?: AssetCategory): S
       tag,
       entries: a.entries,
       horizons,
-      open: { n: a.open.n, avgReturn: pct(mean(a.open.rets)), avgExcess: pct(mean(a.open.excess)) },
+      open: horizons["1w"].open,
     }
   })
 
@@ -334,6 +348,46 @@ export function computeScorecard(input: Snapshot[], category?: AssetCategory): S
     lastDate: snaps[last]?.date ?? null,
     horizons: HORIZONS.map((h) => ({ ...h })),
     signals,
-    recent: recent.slice(0, 200),
+    recent,
+  }
+}
+
+// Keep the cached scorecard independent of the selected tag and page.
+export function scorecardPage(sc: Scorecard, tag: string, page: number, query = new URLSearchParams()) {
+  const search = query.get("search")?.trim().toUpperCase()
+  const status = query.get("status")
+  const horizon = sc.horizons.find((h) => h.key === query.get("horizon")) ?? sc.horizons[0]
+  const entries = sc.recent.filter((e) => {
+    if (tag && tag !== e.tag) return false
+    if (search && !e.symbol.toUpperCase().includes(search)) return false
+    switch (status) {
+      case "open": return e.age < horizon.days
+      case "matured": return e.matured.includes(horizon.key)
+      case "winners": return (e.returnToDate ?? 0) > 0
+      case "losers": return (e.returnToDate ?? 0) < 0
+      default: return true
+    }
+  })
+  const sort = query.get("sort")
+  const direction = query.get("asc") === "1" ? 1 : -1
+  switch (sort) {
+    case "symbol": case "tag": case "date": case "age":
+    case "entryPrice": case "lastPrice": case "returnToDate": case "excessToDate":
+      entries.sort((a, b) => {
+        const x = a[sort], y = b[sort]
+        if (x === y) return 0
+        if (x === null) return 1
+        if (y === null) return -1
+        return x < y ? -direction : direction
+      })
+  }
+  const pageSize = 60
+  const start = page * pageSize
+  return {
+    ...sc,
+    oldestAge: sc.recent.at(-1)?.age ?? 0,
+    recent: entries.slice(start, start + pageSize),
+    recentTotal: entries.length,
+    pageSize,
   }
 }

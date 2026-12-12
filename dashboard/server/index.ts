@@ -11,7 +11,7 @@ import { fetchTweetsForSymbol } from "./feeds/nitter.js"
 import { generateInsight } from "./feeds/insights.js"
 import { fetchFlow } from "./feeds/options.js"
 import { buildCatalystReport } from "./feeds/catalysts.js"
-import { getScorecard, historyDays, recordSnapshot } from "./history.js"
+import { getScorecard, historyDays, recordSnapshot, scorecardPage } from "./history.js"
 import type { AssetCategory, DashboardData, ScreenerAsset } from "./types.js"
 
 if (existsSync("/etc/secrets/.env")) {
@@ -232,14 +232,26 @@ app.get("/api/flow", async (req, res) => {
 
 const SCORECARD_CATEGORIES = new Set<AssetCategory>(["stocks", "crypto", "etfs", "commodities"])
 
-app.get("/api/scorecard", (req, res) => {
+app.route("/api/scorecard").get(scorecard).post(scorecard)
+
+function scorecard(req: express.Request, res: express.Response) {
   const category = String(req.query.category || "")
   if (category && !SCORECARD_CATEGORIES.has(category as AssetCategory)) {
     return res.status(400).json({ error: "Invalid category" })
   }
   res.setHeader("Cache-Control", "no-cache")
-  res.json(getScorecard((category || undefined) as AssetCategory | undefined))
-})
+  const ids = req.method === "POST" ? req.body?.assetIds : undefined
+  if (req.method === "POST" && (!Array.isArray(ids) || !ids.every((id) => typeof id === "string"))) {
+    return res.status(400).json({ error: "Invalid asset IDs" })
+  }
+  const page = Number(req.query.page ?? 0)
+  const tag = req.query.tag ?? ""
+  if (!Number.isSafeInteger(page) || page < 0 || typeof tag !== "string") {
+    return res.status(400).json({ error: "Invalid scorecard page or tag" })
+  }
+  const sc = getScorecard((category || undefined) as AssetCategory | undefined, ids && new Set<string>(ids))
+  res.json(scorecardPage(sc, tag, page, new URL(req.originalUrl, "http://localhost").searchParams))
+}
 
 app.get("/api/health", (_req, res) => {
   const staleMs = Date.now() - new Date(dashboardData.lastUpdated).getTime()

@@ -694,7 +694,7 @@ function App() {
           {/* Top row: brand + controls */}
           <div className="flex items-center justify-between gap-2 py-2.5 flex-wrap">
             {/* Brand + View Switcher */}
-            <div className="flex items-center gap-4">
+            <div className="flex flex-wrap items-center gap-4">
               <button
                 type="button"
                 onClick={() => setView("screener")}
@@ -795,7 +795,7 @@ function App() {
             </div>
 
             {/* Controls */}
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {/* Search */}
               <div className="relative">
                 <Search
@@ -928,7 +928,7 @@ function App() {
           </div>
 
           {/* Bottom row: tabs */}
-          <div className="flex items-center gap-1 pb-2">
+          <div className="flex items-center gap-1 pb-2 overflow-x-auto whitespace-nowrap">
             {tabs.map((tab) => (
               <button
                 key={tab.id}
@@ -999,7 +999,10 @@ function App() {
           <div className="mt-3">
             <SignalScorecard
               category={activeTab === "all" ? undefined : activeTab}
-              assets={allAssets}
+              assets={filtered}
+              starred={starred}
+              onToggleStar={toggleStarred}
+              filtered={hasFilters || !!deferredFilter.trim()}
               onPickAsset={handlePickAsset}
             />
           </div>
