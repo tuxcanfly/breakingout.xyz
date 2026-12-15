@@ -3,12 +3,9 @@ import { createPortal } from "react-dom"
 import { X, TrendingUp, TrendingDown, Minus, MessageCircle, Sparkles } from "lucide-react"
 import type { FlowEntry, ScreenerAsset, NitterTweet } from "../types"
 import { fetchTweets, fetchInsight } from "../lib/api"
+import { parseExchangeSymbol, resolveChartSource } from "../lib/chart"
 import { Markdown } from "./Markdown"
 import { FlowPanels } from "./FlowPanels"
-
-const FINVIZ_CRYPTO_SYMBOLS = new Set([
-  "AAVE","ADA","APT","ATOM","AVAX","BCH","BNB","BTC","DOGE","DOT","ETH","HBAR","ICP","LINK","LTC","NEAR","OP","POL","SHIB","SOL","SUI","S","TAO","TON","TRUMP","TRX","UNI","WLFI","XLM","XRP","ZEC",
-])
 
 interface Props {
   asset: ScreenerAsset | null
@@ -56,17 +53,12 @@ export function AssetDetail({ asset, initialFlowEntry, onClose }: Props) {
 
   const isCrypto = asset.category === "crypto"
   const chartSymbol = asset.chartSymbol || asset.symbol
-  const finvizSymbol = isCrypto ? chartSymbol.replace("-USD", "") : chartSymbol
-  const finvizUrl = `https://finviz.com/chart.ashx?t=${finvizSymbol.toUpperCase()}&ty=c&ta=1&p=d&s=l`
-  const yahooUrl = isCrypto
-    ? `https://ca.finance.yahoo.com/quote/${chartSymbol.toUpperCase()}/chart`
-    : `https://ca.finance.yahoo.com/quote/${chartSymbol.toUpperCase()}/`
+  const chart = resolveChartSource(asset.symbol, asset.category, asset.chartSymbol)
+  const yahooUrl = chart.yahooUrl
+  const nonUs = isCrypto ? null : parseExchangeSymbol(chartSymbol)
   const tradingViewUrl = isCrypto
     ? `https://www.tradingview.com/chart/?symbol=BINANCE:${asset.symbol.toUpperCase()}USDT`
-    : `https://www.tradingview.com/chart/?symbol=${asset.symbol.toUpperCase()}`
-  const cryptoChartUrl = FINVIZ_CRYPTO_SYMBOLS.has(finvizSymbol.toUpperCase())
-    ? `https://finviz.com/crypto_charts.ashx?t=${finvizSymbol.toUpperCase()}USD&ty=c&ta=1&p=d&s=l`
-    : yahooUrl
+    : `https://www.tradingview.com/chart/?symbol=${nonUs ? `${nonUs.exchange}:${nonUs.symbol}` : asset.symbol.toUpperCase()}`
   const maIcons = ([
     ["10", asset.ma10],
     ["20", asset.ma20],
@@ -280,16 +272,26 @@ export function AssetDetail({ asset, initialFlowEntry, onClose }: Props) {
             className="rounded-lg border overflow-hidden"
             style={{ borderColor: "var(--sol-base2)" }}
           >
-            <img
-              src={isCrypto ? cryptoChartUrl : finvizUrl}
-              alt={`${asset.symbol} chart`}
-              className="w-full"
-              style={{ height: 320, objectFit: "fill", background: "#fff" }}
-              onError={(e) => {
-                const img = e.target as HTMLImageElement
-                img.style.display = "none"
-              }}
-            />
+            {chart.type === "tradingview" ? (
+              <iframe
+                src={chart.tradingViewUrl}
+                title={`${asset.symbol} chart`}
+                className="w-full"
+                style={{ height: 320, border: "none" }}
+                loading="eager"
+              />
+            ) : (
+              <img
+                src={chart.finvizUrl}
+                alt={`${asset.symbol} chart`}
+                className="w-full"
+                style={{ height: 320, objectFit: "fill", background: "#fff" }}
+                onError={(e) => {
+                  const img = e.target as HTMLImageElement
+                  img.style.display = "none"
+                }}
+              />
+            )}
             <div
               className="flex justify-between items-center px-3 py-2 border-t"
               style={{ borderColor: "var(--sol-base2)", backgroundColor: "var(--sol-base2)" }}

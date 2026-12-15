@@ -2,13 +2,8 @@ import { memo, useRef, useState, useEffect, useCallback } from "react"
 import { createPortal } from "react-dom"
 import { MessageCircle } from "lucide-react"
 import { fetchTweets } from "../lib/api"
+import { resolveChartSource } from "../lib/chart"
 import type { NitterTweet, AssetCategory } from "../types"
-
-// Finviz only covers ~31 crypto tickers. For everything else we fall back to
-// TradingView's free widget iframe.
-const FINVIZ_CRYPTO_SYMBOLS = new Set([
-  "AAVE","ADA","APT","ATOM","AVAX","BCH","BNB","BTC","DOGE","DOT","ETH","HBAR","ICP","LINK","LTC","NEAR","OP","POL","SHIB","SOL","SUI","S","TAO","TON","TRUMP","TRX","UNI","WLFI","XLM","XRP","ZEC",
-])
 
 interface ChartHoverProps {
   symbol: string
@@ -24,48 +19,6 @@ interface Pos {
   placement: "below" | "above"
 }
 
-function tradingViewUrl(symbol: string, exchange: string): string {
-  return `https://www.tradingview.com/widgetembed/?frameElementId=tradingview_chart&symbol=${encodeURIComponent(
-    `${exchange}:${symbol}`
-  )}&interval=W&range=12M&hidesidetoolbar=1&hidetoptoolbar=1&symboledit=0&saveimage=0&toolbarbg=f1f3f6&hideideas=1&theme=Light&style=1&timezone=Etc/UTC&locale=en&withdateranges=0&hidevolume=1&enabled_features=[]&disabled_features=["header_symbol_search","header_settings","header_indicators","header_compare","header_undo_redo","header_screenshot","header_fullscreen","left_toolbar","timezone_menu","display_market_status","edit_buttons_in_legend","context_menus","control_bar","border_legend"]`
-}
-
-function yahooFinanceUrl(symbol: string): string {
-  const s = symbol.toUpperCase().trim()
-  if (s.endsWith("-USD")) return `https://ca.finance.yahoo.com/quote/${s}/chart`
-  if (["BTC", "ETH", "SOL", "DOGE", "XRP", "ADA", "DOT", "AVAX"].includes(s)) {
-    return `https://ca.finance.yahoo.com/quote/${s}-USD/chart`
-  }
-  if (s === "GOLD") return "https://ca.finance.yahoo.com/quote/GC=F/"
-  if (s === "SILVER") return "https://ca.finance.yahoo.com/quote/SI=F/"
-  if (s === "OIL") return "https://ca.finance.yahoo.com/quote/CL=F/"
-  if (s === "COPPER") return "https://ca.finance.yahoo.com/quote/HG=F/"
-  return `https://ca.finance.yahoo.com/quote/${s}/`
-}
-
-function useChartSource(symbol: string, category?: AssetCategory, chartSymbol?: string) {
-  const isCrypto = category === "crypto"
-  const displayChartSymbol = (chartSymbol || symbol).toUpperCase()
-  const finvizSymbol = isCrypto ? displayChartSymbol.replace("-USD", "") : displayChartSymbol
-  const finvizUrl = `https://finviz.com/chart.ashx?t=${finvizSymbol}&ty=c&ta=1&p=d&s=l`
-  const yahooUrl = yahooFinanceUrl(isCrypto ? chartSymbol || `${symbol}-USD` : displayChartSymbol)
-
-  if (!isCrypto) {
-    return { type: "finviz" as const, finvizUrl, yahooUrl }
-  }
-
-  if (FINVIZ_CRYPTO_SYMBOLS.has(finvizSymbol)) {
-    return { type: "finviz" as const, finvizUrl, yahooUrl }
-  }
-
-  // Altcoins not on Finviz — TradingView widget via Binance pair.
-  return {
-    type: "tradingview" as const,
-    finvizUrl,
-    yahooUrl,
-    tradingViewUrl: tradingViewUrl(`${finvizSymbol}USDT`, "BINANCE"),
-  }
-}
 
 export const ChartHover = memo(function ChartHover({
   symbol,
@@ -82,7 +35,7 @@ export const ChartHover = memo(function ChartHover({
   const timerRef = useRef<TimeoutId | null>(null)
   const openTimerRef = useRef<TimeoutId | null>(null)
 
-  const chart = useChartSource(symbol, category, chartSymbol)
+  const chart = resolveChartSource(symbol, category, chartSymbol)
 
   const computePos = useCallback(() => {
     const el = triggerRef.current
@@ -272,16 +225,18 @@ export const ChartHover = memo(function ChartHover({
         >
           Yahoo Finance →
         </a>
-        <a
-          href={`https://finviz.com/quote.ashx?t=${symbol.toUpperCase()}`}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="text-[11px] font-semibold"
-          style={{ color: "var(--sol-blue)" }}
-          onClick={(e) => e.stopPropagation()}
-        >
-          Finviz →
-        </a>
+        {chart.finvizSupported && (
+          <a
+            href={`https://finviz.com/quote.ashx?t=${symbol.toUpperCase()}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-[11px] font-semibold"
+            style={{ color: "var(--sol-blue)" }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            Finviz →
+          </a>
+        )}
       </div>
     </div>
   )
