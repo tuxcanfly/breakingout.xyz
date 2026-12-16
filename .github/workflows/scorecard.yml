@@ -1,0 +1,34 @@
+name: Daily scorecard snapshot
+on:
+  schedule:
+    # After US market close, in both standard and daylight time.
+    - cron: "17 22 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Wake the service and verify today's KV write
+        shell: bash
+        run: |
+          # A sleeping Render service refreshes on startup. An active one
+          # refreshes every 15 minutes. No public refresh endpoint is needed.
+          for attempt in {1..20}; do
+            today=$(TZ=America/New_York date +%F)
+            if curl --silent --show-error --fail --max-time 20 --header 'Cache-Control: no-cache' https://breakingout.xyz/api/health |
+              jq -e --arg day "$today" '
+                .ok and (.refreshing == false) and .history.state == "synced"
+                and .history.lastSaved == $day and .history.pending == 0
+                and (now - (.lastUpdated | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) < 1200)
+              '; then
+              echo "Snapshot confirmed for $today"
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "::error::No fresh, backed-up scorecard snapshot confirmed"
+          exit 1

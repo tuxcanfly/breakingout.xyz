@@ -62,6 +62,14 @@ const entryColumns: Column[] = [
 ]
 
 const price = new Intl.NumberFormat("en-US", { maximumSignificantDigits: 6, minimumSignificantDigits: 3 })
+const historyLabels: Record<string, string> = {
+  local: "Local history only · ephemeral storage can reset on deploy",
+  misconfigured: "KV settings incomplete · local history only",
+  syncing: "Syncing history…",
+  synced: "KV synced",
+  degraded: "KV sync failed · retrying · history may be incomplete",
+}
+
 const defaults = { tag: "", page: 0, search: "", status: "", sort: "date", asc: "0" }
 
 export function SignalScorecard({ category, assets, filtered, lastUpdated, starred, onToggleStar, onPickAsset }: Props) {
@@ -181,6 +189,11 @@ export function SignalScorecard({ category, assets, filtered, lastUpdated, starr
             {category ? ` · ${category}` : ""}
             {filtered && ` · ${assets.length} matching asset${assets.length === 1 ? "" : "s"}`}
           </span>
+          {data?.historyStatus && (
+            <span role="status" style={{ color: data.historyStatus === "synced" ? "var(--sol-green)" : "var(--sol-orange)" }}>
+              {historyLabels[data.historyStatus]}
+            </span>
+          )}
         </div>
         <button
           type="button"

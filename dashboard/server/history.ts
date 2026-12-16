@@ -1,9 +1,9 @@
 // Daily snapshot history + forward-return scorecard for the screener's signal
 // tags. One gzipped snapshot per New York trading date (overwritten by every
-// refresh that day, so the last write approximates the close). Like the warm
-// cache, persistence is best-effort: point HISTORY_DIR at a persistent disk in
-// production or history resets on every deploy.
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "fs"
+// refresh that day, so the last write approximates the close). The local
+// directory is a cache when Cloudflare KV is configured.
+import { HistoryKV, kvConfig } from "./history-kv.js"
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "fs"
 import { gunzipSync, gzipSync } from "zlib"
 import path from "path"
 import { fileURLToPath } from "url"
@@ -150,6 +150,19 @@ const MAX_FILTERS = 8
 const MAX_FILTER_ENTRIES = 10_000
 let retainedEntries = 0
 
+export function decodeSnapshot(bytes: Buffer): SnapshotRow[] {
+  const rows = JSON.parse(gunzipSync(bytes, { maxOutputLength: 16 * 1024 * 1024 }).toString("utf8"))
+  if (!Array.isArray(rows) || !rows.length || !rows.every(r =>
+    r && typeof r.s === "string" && ["stocks", "crypto", "etfs", "commodities"].includes(r.c) &&
+    Number.isFinite(r.p) && r.p > 0 && Array.isArray(r.t) && r.t.every((tag: unknown) => typeof tag === "string")
+  )) throw new Error("Invalid snapshot")
+  // Retired tags must not invalidate a whole historical day.
+  for (const row of rows as SnapshotRow[]) {
+    if (row.t.some(tag => !SIGNAL_SET.has(tag))) row.t = row.t.filter(tag => SIGNAL_SET.has(tag))
+  }
+  return rows
+}
+
 function load(): Map<string, Snapshot> {
   if (snapshots) return snapshots
   snapshots = new Map()
@@ -162,8 +175,7 @@ function load(): Map<string, Snapshot> {
       const m = f.match(/^(\d{4}-\d{2}-\d{2})\.json\.gz$/)
       if (!m) continue
       try {
-        const rows = JSON.parse(gunzipSync(readFileSync(path.join(dir, f))).toString("utf8")) as SnapshotRow[]
-        if (!Array.isArray(rows)) continue
+        const rows = decodeSnapshot(readFileSync(path.join(dir, f)))
         for (const row of rows) {
           const key = row.t.join(",")
           const tags = tagSets.get(key)
@@ -181,21 +193,126 @@ function load(): Map<string, Snapshot> {
   return snapshots
 }
 
-export function recordSnapshot(data: DashboardData): void {
-  const snap = toSnapshot(data)
-  if (!snap) return
-  load().set(snap.date, snap)
+function invalidateScorecards() {
   categoryMedians.clear()
   scorecardCache.clear()
   filtered.clear()
   retainedEntries = 0
+}
+
+function cacheFile(date: string, bytes: Buffer) {
   try {
     const dir = historyDir()
     mkdirSync(dir, { recursive: true })
-    writeFileSync(path.join(dir, `${snap.date}.json.gz`), gzipSync(JSON.stringify(snap.rows)))
+    const file = path.join(dir, date + ".json.gz")
+    writeFileSync(file + ".tmp", bytes)
+    renameSync(file + ".tmp", file)
   } catch {
-    // Ephemeral FS — history is best-effort.
+    console.warn("Could not cache history locally", date)
   }
+}
+
+let kv: HistoryKV | undefined
+let restored = false
+let state: "local" | "misconfigured" | "syncing" | "synced" | "degraded" = "local"
+let lastSaved: string | null = null
+const pending = new Map<string, Buffer>()
+let running: Promise<void> | undefined
+let retry: NodeJS.Timeout | undefined
+let retryDelay = 60_000
+
+export function historyStatus() {
+  return { state, lastSaved, pending: pending.size }
+}
+
+export async function startHistory() {
+  try {
+    const config = kvConfig()
+    if (!config) return
+    kv = new HistoryKV(config)
+  } catch {
+    state = "misconfigured"
+    console.error("Incomplete history KV configuration")
+    return
+  }
+  await syncHistory()
+}
+
+async function restore(store: HistoryKV) {
+  const local = load()
+  const dates = await store.dates()
+  // Reuse immutable local days. Re-read the last day in case another
+  // instance updated it after this instance stopped.
+  const latest = [...dates].sort().at(-1)
+  const missing = [...dates].filter(date => !local.has(date) || date === latest)
+  let incomplete = false
+  for await (const { date, bytes } of store.read(missing)) {
+    // A fresh in-process observation always wins over a delayed KV read.
+    if (pending.has(date) || date === lastSaved) continue
+    try {
+      if (!bytes) throw new Error("Missing value")
+      const rows = decodeSnapshot(bytes)
+      local.set(date, { date, rows })
+      invalidateScorecards()
+      cacheFile(date, bytes)
+    } catch {
+      incomplete = true
+      console.warn("Could not restore history for", date)
+    }
+  }
+  if (incomplete) throw new Error("Incomplete history restore")
+  if (!lastSaved && latest) lastSaved = latest
+  restored = true
+}
+
+async function synchronize(store: HistoryKV) {
+  state = "syncing"
+  if (!restored) {
+    try {
+      await restore(store)
+    } catch {
+      console.warn("History restore failed. Will retry.")
+    }
+  }
+  // Coalesce refreshes by date and retain earlier days across midnight.
+  for (const [date, bytes] of pending) {
+    try {
+      await store.write(date, bytes)
+      if (!lastSaved || date > lastSaved) lastSaved = date
+      if (pending.get(date) === bytes) pending.delete(date)
+    } catch {
+      console.warn("History upload failed for", date)
+      break
+    }
+  }
+  state = restored && !pending.size ? "synced" : "degraded"
+}
+
+export function syncHistory(): Promise<void> {
+  if (!kv) return Promise.resolve()
+  if (running) return running
+  clearTimeout(retry)
+  running = synchronize(kv).finally(() => {
+    running = undefined
+    if (state === "degraded") {
+      // Keep a sustained outage below the free plan's daily request limits.
+      retry = setTimeout(syncHistory, retryDelay).unref()
+      retryDelay = Math.min(retryDelay * 2, 15 * 60_000)
+    } else {
+      retryDelay = 60_000
+    }
+  })
+  return running
+}
+
+export function recordSnapshot(data: DashboardData): void {
+  const snap = toSnapshot(data)
+  if (!snap) return
+  load().set(snap.date, snap)
+  invalidateScorecards()
+  const bytes = gzipSync(JSON.stringify(snap.rows))
+  cacheFile(snap.date, bytes)
+  if (kv) pending.set(snap.date, bytes)
 }
 
 export function historyDays(): number {

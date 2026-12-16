@@ -13,7 +13,7 @@ import { fetchTweetsForSymbol } from "./feeds/nitter.js"
 import { generateInsight } from "./feeds/insights.js"
 import { fetchFlow } from "./feeds/options.js"
 import { buildCatalystReport } from "./feeds/catalysts.js"
-import { getScorecard, historyDays, recordSnapshot, scorecardPage } from "./history.js"
+import { getScorecard, historyDays, historyStatus, recordSnapshot, scorecardPage, startHistory, syncHistory } from "./history.js"
 import type { AssetCategory, DashboardData, ScreenerAsset } from "./types.js"
 
 if (existsSync("/etc/secrets/.env")) {
@@ -114,7 +114,7 @@ async function refreshData() {
     dashboardData = { ...mergeKeepingLastGood(dashboardData, data), lastUpdated: new Date().toISOString() }
     const saved = writeWarmCache(SNAPSHOT_FILE, dashboardData).catch(() => { /* ephemeral disk */ })
     recordSnapshot(dashboardData)
-    await saved
+    await Promise.all([saved, syncHistory()])
     invalidateCache()
     const elapsed = ((Date.now() - start) / 1000).toFixed(1)
     console.log(
@@ -236,6 +236,8 @@ async function scorecard(req: express.Request, res: express.Response) {
   if (!Number.isSafeInteger(page) || page < 0 || typeof tag !== "string") {
     return res.status(400).json({ error: "Invalid scorecard page or tag" })
   }
+  await historyReady
+  res.setHeader("X-History-Status", historyStatus().state)
   const sc = getScorecard((category || undefined) as AssetCategory | undefined, ids && new Set<string>(ids))
   const render = () => scorecardPage(sc, tag, page, new URL(req.originalUrl, "http://localhost").searchParams)
   res.vary("Accept-Encoding")
@@ -267,6 +269,7 @@ async function scorecard(req: express.Request, res: express.Response) {
 app.get("/api/live", (_req, res) => res.set("Cache-Control", "no-store").status(200).end())
 
 app.get("/api/health", (_req, res) => {
+  res.set("Cache-Control", "no-store")
   const staleMs = Date.now() - new Date(dashboardData.lastUpdated).getTime()
   const healthy = dashboardData.stocks.length > 100 && staleMs < 60 * 60 * 1000
   res.status(healthy ? 200 : 503).json({
@@ -276,6 +279,7 @@ app.get("/api/health", (_req, res) => {
     lastUpdated: dashboardData.lastUpdated,
     refreshing: isRefreshing,
     historyDays: historyDays(),
+    history: historyStatus(),
   })
 })
 
@@ -316,7 +320,8 @@ app.listen(PORT, () => {
   }
 })
 
-refreshData().then(() => {
+const historyReady = startHistory()
+historyReady.then(refreshData).then(() => {
   // Dev used to never refresh after boot, so long-running dev servers drifted
   // silently stale. Set DISABLE_REFRESH=1 to opt out.
   if (!process.env.DISABLE_REFRESH) setInterval(refreshData, REFRESH_MS)

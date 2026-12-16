@@ -238,6 +238,7 @@ export interface ScorecardEntry {
 }
 
 export interface Scorecard {
+  historyStatus?: string | null
   days: number
   firstDate: string | null
   lastDate: string | null

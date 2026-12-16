@@ -41,9 +41,28 @@ signal tags per asset) to `data/history/YYYY-MM-DD.json.gz`, one file per New Yo
 trading date. The **Scorecard** view (`c`, or `/api/scorecard?category=stocks`)
 treats the first day a name gains a tag as an entry and reports forward 1W / 1M /
 3M returns, hit rate, and excess over the median same-category return. History
-cannot be backfilled, so results fill in as snapshots accumulate. Set
-`HISTORY_DIR` to a persistent disk in production; otherwise history resets on
-each deploy. Run `npx tsx scripts/test-scorecard.ts` to check the scoring logic.
+cannot be backfilled, so results fill in as snapshots accumulate. Use the KV setup below or set `HISTORY_DIR` to a persistent disk.
+With neither, redeploying on an ephemeral host discards the history.
+
+### Cloudflare KV on Render
+
+1. Create a dedicated [KV namespace](https://developers.cloudflare.com/kv/get-started/). Create an API token restricted to that Cloudflare account with Workers KV Storage read and write access. Treat it as a secret.
+2. Before redeploying, copy existing daily gzip files from the running server if you have filesystem access. To seed a missing day from a backup, supply the three variables below from your secrets manager in the process environment, then run `npm run history:seed -- data/production-backup/YYYY-MM-DD.json.gz` from `dashboard/`. Run once per file before starting the production writer. The command skips dates already listed in KV. Keep the original files until verified.
+3. Set the same variables in Render's service environment and deploy. Keep them server-side. Never use a `VITE_` prefix or commit a token.
+
+| Variable | Value |
+| --- | --- |
+| `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account ID |
+| `HISTORY_KV_NAMESPACE_ID` | ID of the dedicated namespace |
+| `HISTORY_KV_TOKEN` | Cloudflare API token |
+
+The server lists keys on startup, restores missing days in batches of up to 100 and refreshes the latest cached day. Each successful refresh replaces one `scorecard:v1:YYYY-MM-DD` key with base64-encoded gzip. Dates use New York time. Run one production writer per namespace. Use separate namespaces for testing. Failed uploads retry with backoff from one to 15 minutes. Pending uploads can be lost if the host discards its disk and restarts before a successful write.
+
+Check `/api/health` for `history.state`, `history.lastSaved` (New York date), `history.pending` and `historyDays`. The Scorecard shows the sync state. After a restart, confirm the first date and history count were preserved. A successful sync cannot recover dates lost before KV was enabled.
+
+The [daily workflow](../.github/workflows/scorecard.yml) runs at 22:17 UTC on the default branch with GitHub Actions enabled. It requests the public health endpoint to wake a sleeping Render service and checks for a recent refresh and today's confirmed KV write. It fails visibly if verification times out. It can also be run manually from Actions. It needs no Cloudflare credentials. For a fork, change the production URL. Monitor scheduled runs because GitHub may delay them or disable them in inactive public repositories.
+
+Run `npm run test:history` to simulate a cold start, retries, corrupt history and KV pagination without using production credentials.
 
 ## Local dev
 

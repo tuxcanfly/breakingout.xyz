@@ -137,5 +137,7 @@ export async function fetchScorecard(category?: AssetCategory, body?: string, qu
     body, signal,
   } : { signal })
   if (!res.ok) throw new Error("Failed to fetch scorecard")
-  return res.json()
+  const data: Scorecard = await res.json()
+  data.historyStatus = res.headers.get("X-History-Status")
+  return data
 }
