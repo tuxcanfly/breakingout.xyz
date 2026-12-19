@@ -179,6 +179,14 @@ const HELP_SECTIONS = [
         <ExternalLink href="https://x.com/tenet_research">@tenet_research</ExternalLink>
         {"\n"}• chairmansledger — mentioned by{" "}
         <ExternalLink href="https://x.com/ChairmansLedger">@ChairmansLedger</ExternalLink>
+        {"\n"}• jonbma — mentioned by{" "}
+        <ExternalLink href="https://x.com/jonbma">@jonbma</ExternalLink>
+        {"\n"}• crypto_condom — mentioned by{" "}
+        <ExternalLink href="https://x.com/crypto_condom">@crypto_condom</ExternalLink>
+        {"\n"}• cryptowizardd — mentioned by{" "}
+        <ExternalLink href="https://x.com/CryptoWizardd">@CryptoWizardd</ExternalLink>
+        {"\n"}• alc2022 — mentioned by{" "}
+        <ExternalLink href="https://x.com/alc2022">@alc2022</ExternalLink>
       </>
     ),
   },

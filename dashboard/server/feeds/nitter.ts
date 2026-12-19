@@ -29,6 +29,10 @@ export const TRACKED_ACCOUNTS: TrackedAccount[] = [
   { handle: "asymtrading", tag: "asymtrading", name: "AsymTrading", xUrl: "https://x.com/asymtrading" },
   { handle: "tenet_research", tag: "tenet_research", name: "Tenet Research", xUrl: "https://x.com/tenet_research" },
   { handle: "ChairmansLedger", tag: "chairmansledger", name: "ChairmansLedger", xUrl: "https://x.com/ChairmansLedger" },
+  { handle: "jonbma", tag: "jonbma", name: "Jon Ma", xUrl: "https://x.com/jonbma" },
+  { handle: "crypto_condom", tag: "crypto_condom", name: "CryptoCondom", xUrl: "https://x.com/crypto_condom" },
+  { handle: "CryptoWizardd", tag: "cryptowizardd", name: "WIZZ", xUrl: "https://x.com/CryptoWizardd" },
+  { handle: "alc2022", tag: "alc2022", name: "Antonio Linares", xUrl: "https://x.com/alc2022" },
 ]
 
 const NITTER_INSTANCES = (process.env.NITTER_INSTANCES || "")

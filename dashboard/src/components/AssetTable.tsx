@@ -857,6 +857,10 @@ const tagStyles: Record<string, { bg: string; color: string; border: string }> =
   asymtrading: { bg: "rgba(133,153,0,0.10)", color: "#859900", border: "rgba(133,153,0,0.25)" },
   tenet_research: { bg: "rgba(38,139,210,0.10)", color: "#268bd2", border: "rgba(38,139,210,0.25)" },
   chairmansledger: { bg: "rgba(181,137,0,0.10)", color: "#b58900", border: "rgba(181,137,0,0.25)" },
+  jonbma: { bg: "rgba(42,161,152,0.10)", color: "#2aa198", border: "rgba(42,161,152,0.25)" },
+  crypto_condom: { bg: "rgba(211,54,130,0.10)", color: "#d33682", border: "rgba(211,54,130,0.25)" },
+  cryptowizardd: { bg: "rgba(203,75,22,0.10)", color: "#cb4b16", border: "rgba(203,75,22,0.25)" },
+  alc2022: { bg: "rgba(108,113,196,0.10)", color: "#6c71c4", border: "rgba(108,113,196,0.25)" },
   "intel-consensus": { bg: "rgba(211,54,130,0.16)", color: "#d33682", border: "rgba(211,54,130,0.45)" },
   "unusual-options": { bg: "rgba(203,75,22,0.14)", color: "#cb4b16", border: "rgba(203,75,22,0.40)" },
 }
@@ -869,6 +873,10 @@ const TAG_LINKS: Record<string, string> = {
   asymtrading: "https://x.com/asymtrading",
   tenet_research: "https://x.com/tenet_research",
   chairmansledger: "https://x.com/ChairmansLedger",
+  jonbma: "https://x.com/jonbma",
+  crypto_condom: "https://x.com/crypto_condom",
+  cryptowizardd: "https://x.com/CryptoWizardd",
+  alc2022: "https://x.com/alc2022",
 }
 
 // Most informative tags first so the 3 visible slots aren't spent on

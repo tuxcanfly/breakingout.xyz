@@ -19,6 +19,10 @@ const TRACKED_TAG_COLORS: Record<string, string> = {
   asymtrading: "#859900",
   tenet_research: "#2aa198",
   chairmansledger: "#b58900",
+  jonbma: "#2aa198",
+  crypto_condom: "#d33682",
+  cryptowizardd: "#cb4b16",
+  alc2022: "#6c71c4",
 }
 
 const colorFor = (tag: string) => TRACKED_TAG_COLORS[tag.toLowerCase()] || "var(--sol-base01)"
