@@ -15,6 +15,7 @@ import { fetchYahooAssets, type YahooAssetSeed } from "./yahoo.js"
 import { XSTOCK_PRODUCTS, AMEX_ETFS } from "./xstocks.js"
 import { fetchTrackedIntel, type TrackedIntel } from "./nitter.js"
 import { fetchTopCryptoSymbols } from "./binance.js"
+import { buildPicks } from "./picks.js"
 import { scanFlow } from "./flow-scan.js"
 import { assignThemes } from "./themes.js"
 import { SP500_STOCKS, EXTRA_STOCKS, EUROPEAN_STOCKS, ETF_UNIVERSE, CRYPTO_UNIVERSE, COMMODITY_UNIVERSE, CANADIAN_ETFS } from "./universe.js"
@@ -613,13 +614,15 @@ function computeSignals(assets: ScreenerAsset[], market: MarketRegime): Screener
       sectorRank: blendedMomentum(a, sectorPool),
       trendState: trendState(a),
     }
-    return {
+    const scored: ScreenerAsset = {
       ...withRanks,
       setupScore: scoreSetup(withRanks),
       riskScore: scoreRisk(withRanks),
       coilScore: scoreCoil(withRanks),
-      conviction: scoreConviction(withRanks, market),
     }
+    // Conviction must see the component scores — passing `withRanks` left
+    // coil/setup/risk undefined → 0 and capped every asset at ~30.
+    return { ...scored, conviction: scoreConviction(scored, market) }
   })
 }
 
@@ -785,13 +788,29 @@ export async function fetchAllAssets() {
   const tag = (items: ScreenerAsset[]) =>
     computeTags(items, market, intel.bySymbol, trendingSet, adrP25ByCategory, unusualFlow)
 
+  const taggedStocks = tag(ratedStocks)
+  const taggedCrypto = tag(pick(crypto))
+  const taggedEtfs = tag(pick(etfs))
+  const taggedCommodities = tag(pick(commodities))
+  const picks = await buildPicks({
+    assets: [...taggedStocks, ...taggedCrypto, ...taggedCommodities],
+    flow,
+    market,
+    intel: intel.feed,
+    trending: trendingSet,
+  }).catch((err) => {
+    console.error("Picks:", err instanceof Error ? err.message : String(err))
+    return []
+  })
+
   return {
-    stocks: tag(ratedStocks),
-    crypto: tag(pick(crypto)),
-    etfs: tag(pick(etfs)),
-    commodities: tag(pick(commodities)),
+    stocks: taggedStocks,
+    crypto: taggedCrypto,
+    etfs: taggedEtfs,
+    commodities: taggedCommodities,
     market,
     flow,
+    picks,
     intel: intel.feed,
     intelHot: intel.hot,
     intelStatus: intel.status,

@@ -6,7 +6,7 @@ import { AssetDetail } from "./components/AssetDetail"
 import { SectorHeatmap } from "./components/SectorHeatmap"
 import { MarketBar } from "./components/MarketBar"
 import { PresetFilters } from "./components/PresetFilters"
-import { ConvictionStrip } from "./components/ConvictionStrip"
+import { PickCards } from "./components/PickCards"
 import { IntelFeed } from "./components/IntelFeed"
 import { FlowStrip } from "./components/FlowStrip"
 import { ThemeClassifier } from "./components/ThemeClassifier"
@@ -82,8 +82,12 @@ const HELP_SECTIONS = [
     body: "2D rotation scatter plot of dynamic market Themes &\nSub-themes (Short vs Long return against SPY/QQQ/BTC).\nBubble size = constituents. Orange ▲ Climbers are themes\nwhose short-term rank surged vs long-term rank. Click any\nbubble or list row to inspect constituents or filter the\nscreener. Supports custom local-first theme baskets.",
   },
   {
+    title: "Top picks",
+    body: "Cards surfaced by a blended score:\n55% conviction + 15% dated catalyst +\n15% unusual options + 10% earnings\ncalendar + 5% tracked-account intel.\nEach card shows its components; the strip\nis hidden when nothing clears 62.\nThe dotted row marker matches these cards.",
+  },
+  {
     title: "Conviction",
-    body: "The actionable composite (0–100) surfaced in\nthe Top Conviction strip. Blends COIL, relative\nstrength, and setup, then gates by SPY regime\nand risk. Sort by this when you want trades,\nnot just screens.",
+    body: "The actionable composite (0–100). Blends\nCOIL, relative strength, and setup, then\ngates by SPY regime and risk. It anchors\nthe blended Top picks score and sorts\nthe table by default.",
   },
   {
     title: "Unusual options",
@@ -432,6 +436,11 @@ function App() {
     for (const f of data?.flow ?? []) m.set(f.symbol.toUpperCase(), f)
     return m
   }, [data?.flow])
+
+  const pickKeys = useMemo(
+    () => new Set((data?.picks ?? []).map((p) => `${p.category}:${p.symbol}`)),
+    [data?.picks],
+  )
 
   const activeAssets: ScreenerAsset[] = useMemo(() => {
     if (!data) return []
@@ -1029,7 +1038,8 @@ function App() {
         ) : (
           <>
             <div className="mt-3">
-              <ConvictionStrip
+              <PickCards
+                picks={data.picks ?? []}
                 assets={allAssets}
                 market={data.market}
                 onPick={handlePickAsset}
@@ -1111,6 +1121,7 @@ function App() {
                 dense={dense}
                 highlight={deferredFilter}
                 newSymbols={newSymbols}
+                pickKeys={pickKeys}
                 starred={starred}
                 onToggleStar={toggleStarred}
                 onRowClick={handlePickAsset}

@@ -87,6 +87,7 @@ export interface DashboardData {
   intel?: IntelTweet[]
   intelHot?: IntelSymbol[]
   flow?: FlowEntry[]
+  picks?: Pick[]
   intelStatus?: IntelStatus
   _meta?: DashboardMeta
 }
@@ -176,6 +177,40 @@ export interface FlowEntry {
   conviction?: number
   flow: OptionsFlow
   catalyst?: CatalystReport
+}
+
+// Blended pick surfaced in the hero card strip. `breakdown` keeps each input
+// visible so the score is explainable on hover/card, not a black box.
+export interface PickBreakdown {
+  conviction: number
+  catalyst: number
+  options: number
+  calendar: number
+  intel: number
+}
+
+export interface Pick {
+  symbol: string
+  category: AssetCategory
+  score: number
+  breakdown: PickBreakdown
+  catalyst?: {
+    kind: CatalystKind
+    label: string
+    confidence: CatalystEvent["confidence"]
+    daysAway?: number
+  }
+  options?: {
+    premium: number
+    notability: number
+    tilt: OptionsFlow["tilt"]
+  }
+  calendar?: {
+    label: string
+    date?: string
+    daysAway?: number
+  }
+  intel?: string[]
 }
 
 export interface IntelSymbol {

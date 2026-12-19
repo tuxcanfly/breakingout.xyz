@@ -17,6 +17,7 @@ interface Props {
   dense?: boolean
   highlight?: string
   newSymbols?: Set<string>
+  pickKeys?: Set<string>
   starred?: Set<string>
   onToggleStar?: (symbol: string) => void
   onRowClick?: (asset: ScreenerAsset) => void
@@ -141,6 +142,7 @@ interface RowProps {
   highlight: string
   isStarred: boolean
   isNew: boolean
+  isPick: boolean
   fallbackSetup: number
   onToggleStar?: (symbol: string) => void
   onRowClick?: (asset: ScreenerAsset) => void
@@ -152,6 +154,7 @@ const AssetRow = memo(function AssetRow({
   highlight,
   isStarred,
   isNew,
+  isPick,
   fallbackSetup,
   onToggleStar,
   onRowClick,
@@ -279,7 +282,7 @@ const AssetRow = memo(function AssetRow({
         </div>
       </td>
       <td className={`px-2 ${cellV}`}>
-        <ConvictionPill asset={asset} />
+        <ConvictionPill asset={asset} isPick={isPick} />
       </td>
       <td className={`px-2 ${cellV}`}>
         <CoilPill asset={asset} />
@@ -345,7 +348,7 @@ const AssetRow = memo(function AssetRow({
   )
 })
 
-export function AssetTable({ assets, getTightness, dense = false, highlight = "", newSymbols, starred, onToggleStar, onRowClick }: Props) {
+export function AssetTable({ assets, getTightness, dense = false, highlight = "", newSymbols, pickKeys, starred, onToggleStar, onRowClick }: Props) {
   const [sortKey, setSortKey] = useState<SortKey>("conviction")
   const [sortDir, setSortDir] = useState<SortDir>("desc")
   const containerRef = useRef<HTMLDivElement>(null)
@@ -622,6 +625,7 @@ export function AssetTable({ assets, getTightness, dense = false, highlight = ""
                 highlight={highlight}
                 isStarred={starred?.has(asset.symbol) ?? false}
                 isNew={newSymbols?.has(asset.symbol) ?? false}
+                isPick={pickKeys?.has(`${asset.category}:${asset.symbol}`) ?? false}
                 fallbackSetup={getTightness ? getTightness(asset) : 0}
                 onToggleStar={onToggleStar}
                 onRowClick={onRowClick}
@@ -695,7 +699,7 @@ function ScorePill({ value, kind }: { value: number; kind: "rank" | "setup" | "r
   )
 }
 
-function ConvictionPill({ asset }: { asset: ScreenerAsset }) {
+function ConvictionPill({ asset, isPick }: { asset: ScreenerAsset; isPick: boolean }) {
   const value = asset.conviction
   if (value === undefined) {
     return (
@@ -707,23 +711,22 @@ function ConvictionPill({ asset }: { asset: ScreenerAsset }) {
     value >= 65 ? "var(--sol-blue)" :
     value >= 45 ? "var(--sol-yellow)" :
     "var(--sol-red)"
-  const actionable = value >= 70 && (asset.riskScore ?? 100) <= 55
   return (
     <span
       className="inline-flex items-center justify-center gap-0.5 rounded tabular-nums font-bold"
-      title={`Conviction ${value}/100 — blends COIL, RS, and setup, gated by regime and risk.${actionable ? " Actionable." : ""}`}
+      title={`Conviction ${value}/100 — blends COIL, RS, and setup, gated by regime and risk.${isPick ? " Top pick — surfaced by the blended card score." : ""}`}
       style={{
         minWidth: 28,
         height: 18,
         padding: "0 3px",
         color,
-        backgroundColor: actionable ? "rgba(133,153,0,0.10)" : "var(--sol-base2)",
-        border: actionable ? `1px solid rgba(133,153,0,0.45)` : "1px solid rgba(147,161,161,0.25)",
+        backgroundColor: isPick ? "rgba(133,153,0,0.10)" : "var(--sol-base2)",
+        border: isPick ? `1px solid rgba(133,153,0,0.45)` : "1px solid rgba(147,161,161,0.25)",
         fontSize: "10px",
       }}
     >
       {value.toFixed(0)}
-      {actionable && <span style={{ fontSize: "8px" }}>●</span>}
+      {isPick && <span style={{ fontSize: "8px" }}>●</span>}
     </span>
   )
 }

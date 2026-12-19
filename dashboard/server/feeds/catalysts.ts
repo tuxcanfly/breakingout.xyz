@@ -106,7 +106,7 @@ async function secEvents(ticker: string): Promise<CatalystEvent[]> {
 
 const US_DATE = /(\d{1,2})\/(\d{1,2})\/(\d{4})/
 
-async function earningsEvent(ticker: string): Promise<CatalystEvent | null> {
+export async function earningsEvent(ticker: string): Promise<CatalystEvent | null> {
   const res = await cached("earnings-date", ticker.toUpperCase(), 6 * 60 * 60 * 1000, async () =>
     fetchJson<{ data?: { reportText?: string } }>(`https://api.nasdaq.com/api/analyst/${encodeURIComponent(ticker)}/earnings-date`),
   )
@@ -217,7 +217,9 @@ const WEIGHT: Record<CatalystKind, number> = {
 }
 const CONFIDENCE_BONUS = { high: 1.5, medium: 1.1, low: 0.7 }
 
-function score(e: CatalystEvent): number {
+// Max possible score: stake 4 × high confidence 1.5 × ≤3d recency 1.6 = 9.6.
+export const MAX_CATALYST_SCORE = 9.6
+export function catalystEventScore(e: CatalystEvent): number {
   let s = WEIGHT[e.kind] * CONFIDENCE_BONUS[e.confidence]
   const d = e.daysAway
   if (d !== undefined) {
@@ -300,7 +302,7 @@ export async function buildCatalystReport(
     ...sec,
     ...clinical,
     ...newsEvents(heads),
-  ].sort((a, b) => score(b) - score(a))
+  ].sort((a, b) => catalystEventScore(b) - catalystEventScore(a))
 
   const probable = events[0] ?? null
   return {

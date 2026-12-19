@@ -99,6 +99,7 @@ function mergeKeepingLastGood(prev: DashboardData, next: Omit<DashboardData, "la
     intelHot: next.intel?.length ? next.intelHot : prev.intelHot ?? next.intelHot,
     // A failed options scan shouldn't wipe the board the user is reading.
     flow: next.flow?.length ? next.flow : prev.flow ?? next.flow,
+    picks: next.picks?.length ? next.picks : prev.picks ?? next.picks,
   }
 }
 
