@@ -1,5 +1,5 @@
 // Auto-generated from S&P 500 GICS data + ETF/extra stock classifications
-// Total entries: 1189
+// Total entries: 1203
 export const SECTOR_MAP: Record<string, { sector: string; subsector: string }> = {
   "A": { sector: "Health Care", subsector: "Life Sciences Tools & Services" },
   "AAOI": { sector: "Information Technology", subsector: "Optical Components" },
@@ -1196,4 +1196,19 @@ export const SECTOR_MAP: Record<string, { sector: string; subsector: string }> =
   "PACB": { sector: "Health Care", subsector: "Life Sciences Tools & Services" },
   "RLAY": { sector: "Health Care", subsector: "Biotechnology" },
   "SDGR": { sector: "Health Care", subsector: "AI Drug Discovery" },
+  // Robotics & humanoid additions
+  "AGLT": { sector: "Industrials", subsector: "Industrial Machinery & Supplies & Components" },
+  "RR": { sector: "Industrials", subsector: "Industrial Machinery & Supplies & Components" },
+  "SERV": { sector: "Industrials", subsector: "Industrial Machinery & Supplies & Components" },
+  "HSAI": { sector: "Information Technology", subsector: "Electronic Components" },
+  "XPEV": { sector: "Consumer Discretionary", subsector: "EV" },
+  "MBLY": { sector: "Information Technology", subsector: "Semiconductors" },
+  "PATH": { sector: "Information Technology", subsector: "Application Software" },
+  "KOID": { sector: "Information Technology", subsector: "Thematic ETF" },
+  "HUMN": { sector: "Information Technology", subsector: "Thematic ETF" },
+  "HOID": { sector: "Information Technology", subsector: "Thematic ETF" },
+  "ROBT": { sector: "Information Technology", subsector: "Thematic ETF" },
+  "BOTT": { sector: "Information Technology", subsector: "Thematic ETF" },
+  "CROB": { sector: "Information Technology", subsector: "Thematic ETF" },
+  "CBOT": { sector: "Information Technology", subsector: "Thematic ETF" },
 }

@@ -108,7 +108,7 @@ const SUBTHEME_DEFS: SubthemeDef[] = [
   {
     theme: "AI & Compute",
     subtheme: "AI Platforms & Applied AI",
-    tickers: ["PLTR", "APP", "AI", "BBAI", "SOUN", "TEM", "SHAZ", "DUOL", "SNOW", "MDB", "DDOG", "META", "AIQ", "IGPT", "BOTZ"],
+    tickers: ["PLTR", "APP", "AI", "BBAI", "SOUN", "TEM", "SHAZ", "DUOL", "SNOW", "MDB", "DDOG", "META", "AIQ", "IGPT"],
     pattern: /\b(applied ai|enterprise ai|agentic|llm|foundation model|ai software)\b/i,
   },
 
@@ -162,7 +162,7 @@ const SUBTHEME_DEFS: SubthemeDef[] = [
   {
     theme: "Robotics & Automation",
     subtheme: "Industrial Automation & Robotics",
-    tickers: ["ISRG", "ROK", "SYM", "IOT", "ZBRA", "EMR", "HON", "AME", "TER", "PH", "ITW", "DOV", "IR", "NDSN", "ROBO"],
+    tickers: ["AGLT", "RR", "SERV", "HSAI", "XPEV", "MBLY", "AMBA", "ISRG", "ROK", "SYM", "IOT", "ZBRA", "EMR", "HON", "AME", "TER", "PH", "ITW", "DOV", "IR", "NDSN", "ROBO", "BOTZ", "KOID", "HUMN", "HOID", "ROBT", "BOTT", "CROB", "CBOT"],
     pattern: /\b(humanoid|robotics|industrial automation|warehouse automation|machine vision)\b/i,
   },
   {

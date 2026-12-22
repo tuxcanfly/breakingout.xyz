@@ -67,8 +67,8 @@ export const EUROPEAN_STOCKS: { symbol: string; yahooSymbol: string }[] = [
 ]
 
 export const EXTRA_STOCKS = [
-"AAOI","ABCL","ABNB","ABSI","ACHC","ACHR","ACLS","ACMR","AEHR","AFRM",
-"AI","AIP","ALAB","ALGM","AMBQ","AMC","AMKR","AMPG","AMSC","ANF",
+"AAOI","ABCL","ABNB","ABSI","ACHC","ACHR","ACLS","ACMR","AEHR","AFRM","AGLT",
+"AI","AIP","ALAB","ALGM","AMBA","AMBQ","AMC","AMKR","AMPG","AMSC","ANF",
 "ANT","AOSL","APPS","ARM","ASTS","ASX","ASYS","ATI","AVAV","AXSM",
 "AXTI","BAND","BB","BBAI","BBWI","BDC","BE","BEAM","BFLY","BKKT",
 "BKSY","BNTX","BROS","BRUM","BTBT","BW","BWEN","BWXT","CAMT","CAN",
@@ -76,19 +76,19 @@ export const EXTRA_STOCKS = [
 "CRDO","CRML","CRSP","CRUS","CRWV","CZR","DGXN","DIOD","DJT","DKNG",
 "DLO","DNN","DOCN","DUOL","EH","ELF","ENPH","ENTG","EOSE","EXK",
 "FCEL","FIGR","FN","FROG","FSLR","GAME","GFS","GGAL","GH","GLXY",
-"HIMX","HOV","HUT","HYLN","ICHR","IMOS","INHD","INIO","IONQ","IOT",
+"HIMX","HOV","HSAI","HUT","HYLN","ICHR","IMOS","INHD","INIO","IONQ","IOT",
 "IPWR","IREN","JBL","JBLU","JOBY","KEEL","KRKNF","KSS","KTOS","LAC",
-"LASE","LB","LCID","LEU","LFUS","LGIH","LSCC","LUNR","MARA","MDA",
+"LASE","LB","LCID","LEU","LFUS","LGIH","LSCC","LUNR","MARA","MBLY","MDA",
 "MDB","MEDP","MGNI","MKSI","MOD","MP","MRNA","MSTR","MTSI","MXL",
 "NAVN","NBIS","NU","NVTS","NWL","OKLO","OKTA","ON","ONDS","ONTO",
-"OPEN","OSCR","OUST","PACB","PBF","PENG","PLUG","POET","POWI","POWL",
+"OPEN","OSCR","OUST","PACB","PATH","PBF","PENG","PLUG","POET","POWI","POWL",
 "PRCT","QBTS","QNT","QTEX","QUBT","QUCY","RBLX","RCAT","RDDT","RELL",
 "RELY","RGNT","RGTI","RHI","RIOT","RIVN","RKLB","RLAY","RMBS","ROKU",
-"RXRX","SATL","SDGR","SEDG","SHAZ","SHOP","SIMO","SITM","SLAB","SLNH",
+"RXRX","RR","SATL","SDGR","SEDG","SERV","SHAZ","SHOP","SIMO","SITM","SLAB","SLNH",
 "SMR","SNAP","SNOW","SOFI","SOUN","SPCX","SPOT","SQ","STI","STM",
 "STRL","STUB","SYM","SYNA","TEAM","TEM","TENB","TOST","TSEM","TWLO",
 "TXG","U","UEC","UMAC","UMC","UPST","VFS","VICR","VIVO","VKTX",
-"VRNS","VSH","VSXY","W","WING","WOLF","WRBY","WULF","YSS","ZS"
+"VRNS","VSH","VSXY","W","WING","WOLF","WRBY","WULF","XPEV","YSS","ZS"
 ]
 
 // ── ETF universe ──────────────────────────────────────────────────────────
@@ -130,6 +130,7 @@ export const ETF_UNIVERSE = [
   "ITB","JETS","AWAY","PEJ","PBJ","BETZ",
   // Thematic
   "TAN","ICLN","QCLN","PBW","PBD","ERTH","LIT","REMX","BOTZ","ROBO",
+  "KOID","HUMN","HOID","ROBT","BOTT","CROB","CBOT",
   "CLOU","SKYY","WCLD","FINX","GNOM","IPAY","SOCL","ESPO","BATT","PRNT","IDRV",
   "GAMR","MSOS","MJ","YOLO",
   "QTUM","DRIV","KARS","COPX","BITQ","BLOK","SKYU","PSI","XSD","SBIO",

@@ -19,7 +19,7 @@ interface YahooChartResult {
   chart?: {
     result?: Array<{
       timestamp?: number[]
-      meta?: { regularMarketPrice?: number }
+      meta?: { regularMarketPrice?: number; shortName?: string; longName?: string }
       indicators?: {
         quote?: Array<{
           close?: Array<number | null>
@@ -99,7 +99,7 @@ async function tryFetchYahoo(yahooSymbol: string, seed: YahooAssetSeed): Promise
 
   return {
     symbol: seed.displaySymbol || seed.symbol,
-    name: seed.name || seed.displaySymbol || seed.symbol,
+    name: seed.name || result.meta?.longName || result.meta?.shortName || seed.displaySymbol || seed.symbol,
     category: seed.category,
     industry: classification.subsector,
     sector: classification.sector,
